@@ -55,6 +55,10 @@ struct ContentView: View {
     @State private var isImportingAudio = false
     @State private var importCompleted = 0
     @State private var importTotal = 0
+    @State private var loudSongToConfirm: Song?
+    @State private var showingLoudSongConfirmation = false
+    @State private var showingAutoSkipAlert = false
+    @State private var autoSkippedSongTitle = ""
 
     private var nextPlaybackMode: PlaybackMode {
         guard let index = PlaybackMode.allCases.firstIndex(of: playbackMode) else { return .shuffle }
@@ -123,7 +127,12 @@ struct ContentView: View {
                             importCompleted += 1
                         }
                     }
-                    await MainActor.run { isImportingAudio = false }
+                    await MainActor.run {
+                        isImportingAudio = false
+                        if VolumeWarningService.shared.isEnabled {
+                            VolumeWarningService.shared.scanCurrentSessionIfNeeded()
+                        }
+                    }
                 }
             case .failure: library.lastError = .accessDenied
             }
@@ -160,11 +169,39 @@ struct ContentView: View {
         .onOpenURL { url in
             handlePresetURL(url)
         }
-        .onAppear { session.populateFromLibrary(library); VirtualListStore.shared.isEnabled = virtualListEnabled }
+        .onAppear {
+            session.populateFromLibrary(library)
+            VirtualListStore.shared.isEnabled = virtualListEnabled
+            if VolumeWarningService.shared.isEnabled {
+                VolumeWarningService.shared.scanCurrentSessionIfNeeded()
+            }
+        }
         .alert("New Playlist", isPresented: $showingNewPlaylist) {
             TextField("Playlist name", text: $newPlaylistName)
             Button("CREATE") { createPlaylist() }
             Button("CANCEL", role: .cancel) {}
+        }
+        .alert("Loud Track Warning", isPresented: $showingLoudSongConfirmation) {
+            Button("PLAY (25% VOLUME)", role: .destructive) {
+                if let song = loudSongToConfirm {
+                    player.setVolume(VolumeWarningService.autoVolumeFactor)
+                    player.load(song)
+                    loudSongToConfirm = nil
+                }
+            }
+            Button("CANCEL", role: .cancel) {
+                loudSongToConfirm = nil
+            }
+        } message: {
+            if let song = loudSongToConfirm {
+                let peakText = VolumeWarningService.shared.peakDB(for: song.id).map { " (Peak: \(Int($0)) dB)" } ?? ""
+                Text("'\(song.title)' violates the decibel meter threshold\(peakText). To protect your hearing, volume will be limited to 25%.")
+            }
+        }
+        .alert("Track Auto-Skipped", isPresented: $showingAutoSkipAlert) {
+            Button("OK") {}
+        } message: {
+            Text("'\(autoSkippedSongTitle)' exceeds the \(Int(VolumeWarningService.shared.thresholdDB)) dB limit and was skipped because Auto-Skip is enabled.")
         }
         .alert("Playback note", isPresented: errorPresented) {
             Button("OK") {
@@ -209,6 +246,55 @@ struct ContentView: View {
         }
     }
 
+    private func isSongPlayable(_ song: Song) -> Bool {
+        if VolumeWarningService.shared.isEnabled && VolumeWarningService.shared.autoSkip {
+            return !VolumeWarningService.shared.isLoud(song.id)
+        }
+        return true
+    }
+
+    private func findNextPlayableSong(from currentIndex: Int) -> Song? {
+        guard !session.songs.isEmpty else { return nil }
+        let count = session.songs.count
+        for i in 1...count {
+            let nextIndex = (currentIndex + i) % count
+            let candidate = session.songs[nextIndex]
+            if isSongPlayable(candidate) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private func findPreviousPlayableSong(from currentIndex: Int) -> Song? {
+        guard !session.songs.isEmpty else { return nil }
+        let count = session.songs.count
+        for i in 1...count {
+            let prevIndex = (currentIndex - i + count) % count
+            let candidate = session.songs[prevIndex]
+            if isSongPlayable(candidate) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private func requestPlaySong(_ song: Song) {
+        if VolumeWarningService.shared.isEnabled && VolumeWarningService.shared.isLoud(song.id) {
+            if VolumeWarningService.shared.autoSkip {
+                autoSkippedSongTitle = song.title
+                showingAutoSkipAlert = true
+                return
+            } else {
+                loudSongToConfirm = song
+                showingLoudSongConfirmation = true
+                return
+            }
+        }
+        player.setVolume(1.0)
+        player.load(song)
+    }
+
     private func skipToNext() {
         guard let current = player.currentSong else { playRandomSong(); return }
         playHistory.append(current)
@@ -217,14 +303,24 @@ struct ContentView: View {
         case .shuffle: playRandomSong()
         case .repeatOne, .repeatAll:
             guard let index = session.songs.firstIndex(where: { $0.id == current.id }) else { return }
-            player.load(session.songs[(index + 1) % session.songs.count])
+            if let nextSong = findNextPlayableSong(from: index) {
+                player.load(nextSong)
+            }
         }
     }
 
     private func skipToPrevious() {
         if player.currentTime > 3 { player.seek(to: 0); return }
-        guard let previous = playHistory.popLast() else { return }
-        player.load(previous)
+        while let previous = playHistory.popLast() {
+            if isSongPlayable(previous) {
+                player.load(previous)
+                return
+            }
+        }
+        guard let current = player.currentSong,
+              let index = session.songs.firstIndex(where: { $0.id == current.id }),
+              let prev = findPreviousPlayableSong(from: index) else { return }
+        player.load(prev)
     }
 
     private func removeSong(_ song: Song) {
@@ -238,9 +334,11 @@ struct ContentView: View {
 
     private func randomSong(excluding current: Song?) -> Song? {
         guard !session.songs.isEmpty else { return nil }
-        let choices = session.songs.count > 1
-            ? session.songs.filter { $0.id != current?.id }
-            : session.songs
+        let playable = session.songs.filter { isSongPlayable($0) }
+        let pool = playable.isEmpty ? session.songs : playable
+        let choices = pool.count > 1
+            ? pool.filter { $0.id != current?.id }
+            : pool
         return choices.randomElement()
     }
 
@@ -248,14 +346,24 @@ struct ContentView: View {
         guard !session.songs.isEmpty else { return }
         switch playbackMode {
         case .repeatOne:
-            if let current = player.currentSong { player.load(current) }
+            if let current = player.currentSong {
+                if isSongPlayable(current) {
+                    player.load(current)
+                } else {
+                    skipToNext()
+                }
+            }
         case .repeatAll:
             guard let current = player.currentSong,
                   let index = session.songs.firstIndex(where: { $0.id == current.id }) else {
-                if let first = session.songs.first { player.load(first) }
+                if let first = session.songs.first(where: { isSongPlayable($0) }) ?? session.songs.first {
+                    player.load(first)
+                }
                 return
             }
-            player.load(session.songs[(index + 1) % session.songs.count])
+            if let nextSong = findNextPlayableSong(from: index) {
+                player.load(nextSong)
+            }
         case .shuffle:
             if let song = randomSong(excluding: player.currentSong) { player.load(song) }
         }
@@ -318,7 +426,12 @@ struct ContentView: View {
                     await MainActor.run { session.addToSession(song) }
                 }
             }
-            await MainActor.run { importCompleted += extracted.count }
+            await MainActor.run {
+                importCompleted += extracted.count
+                if VolumeWarningService.shared.isEnabled {
+                    VolumeWarningService.shared.scanCurrentSessionIfNeeded()
+                }
+            }
         } catch {
             await MainActor.run { library.lastError = .importFailed }
         }
@@ -381,7 +494,7 @@ struct ContentView: View {
                         if isSelecting {
                             if selectedSongIDs.contains(song.id) { selectedSongIDs.remove(song.id) } else { selectedSongIDs.insert(song.id) }
                         } else {
-                            player.load(song)
+                            requestPlaySong(song)
                         }
                     } label: {
                         HStack(spacing: 10) {
@@ -391,7 +504,14 @@ struct ContentView: View {
                             }
                             ArtworkView(url: song.artworkURL, size: 42)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(song.title).lineLimit(1)
+                                HStack(spacing: 4) {
+                                    Text(song.title).lineLimit(1)
+                                    if VolumeWarningService.shared.isEnabled && VolumeWarningService.shared.isLoud(song.id) {
+                                        Image(systemName: "exclamationmark.triangle.fill")
+                                            .font(.system(size: 11))
+                                            .foregroundColor(.red)
+                                    }
+                                }
                                 if let artist = song.artist, !artist.isEmpty {
                                     Text(artist).font(.system(size: 10, design: .monospaced)).foregroundColor(.deckBone.opacity(0.55)).lineLimit(1)
                                 }

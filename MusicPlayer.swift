@@ -28,6 +28,7 @@ final class MusicPlayer: ObservableObject {
     @Published private(set) var duration: TimeInterval = 0
     @Published private(set) var currentTime: TimeInterval = 0
     @Published var lastError: PlayerError?
+    @Published private(set) var volume: Float = 1.0
 
     private let audioEngine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
@@ -80,6 +81,13 @@ final class MusicPlayer: ObservableObject {
 
     func load(_ song: Song) {
         AspaltVision.shared.analyzeAndLog(song: song)
+        if VolumeWarningService.shared.isEnabled {
+            if VolumeWarningService.shared.isLoud(song.id) && VolumeWarningService.shared.autoVolumeLimit {
+                setVolume(VolumeWarningService.autoVolumeFactor)
+            } else if !VolumeWarningService.shared.isLoud(song.id) {
+                setVolume(1.0)
+            }
+        }
         do {
             let file = try AVAudioFile(forReading: song.fileURL)
             loadGeneration += 1
@@ -193,4 +201,9 @@ final class MusicPlayer: ObservableObject {
 
     func setSpeed(_ speed: Float) { varispeed.rate = min(max(speed, 0.5), 2.0) }
     func setReverb(amount: Float) { reverb.wetDryMix = min(max(amount, 0), 100) }
+    func setVolume(_ newVolume: Float) {
+        let clamped = min(max(newVolume, 0), 1.0)
+        volume = clamped
+        audioEngine.mainMixerNode.outputVolume = clamped
+    }
 }

@@ -31,6 +31,7 @@ struct PlayerView: View {
     @State private var superPresetError: String?
     @State private var showingSuperPresetError = false
     @State private var superPresetErrorMessage = ""
+    @State private var showingLoudnessSheet = false
 
     private var isPlaying: Bool { player.playbackState == .playing }
     private var accent: Color { accents.color }
@@ -100,6 +101,11 @@ struct PlayerView: View {
             Button("OK") { superPresetError = nil }
         } message: { Text(superPresetError ?? "") }
         .sheet(isPresented: $showingSuperPresets) { superPresetsSheet }
+        .sheet(isPresented: $showingLoudnessSheet) {
+            if let song = player.currentSong {
+                SongLoudnessSheet(song: song)
+            }
+        }
     }
 
     private var artworkAndDetails: some View {
@@ -108,7 +114,20 @@ struct PlayerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 18))
                 .shadow(color: accent.opacity(0.35), radius: 24, y: 10)
             VStack(spacing: 5) {
-                Text("NOW PLAYING").font(.system(size: 10, weight: .bold, design: .monospaced)).tracking(2).foregroundColor(accent)
+                HStack(spacing: 6) {
+                    Text("NOW PLAYING").font(.system(size: 10, weight: .bold, design: .monospaced)).tracking(2).foregroundColor(accent)
+                    if let current = player.currentSong {
+                        Button {
+                            showingLoudnessSheet = true
+                        } label: {
+                            Image(systemName: VolumeWarningService.shared.isLoud(current.id) ? "exclamationmark.triangle.fill" : "exclamationmark.triangle")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(VolumeWarningService.shared.isLoud(current.id) ? .red : .deckBone.opacity(0.45))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Volume Warning decibel status")
+                    }
+                }
                 Text(player.currentSong?.title ?? "Select a tape to begin").font(.system(.title2, design: .serif)).foregroundColor(.deckBone).multilineTextAlignment(.center).lineLimit(2)
                 Text(player.currentSong?.artist ?? (isPlaying ? "PLAYING" : "READY")).font(.system(size: 11, design: .monospaced)).foregroundColor(.deckBone.opacity(0.62)).lineLimit(1)
             }

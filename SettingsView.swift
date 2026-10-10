@@ -59,41 +59,34 @@ struct SettingsView: View {
                     .foregroundColor(.deckBone)
                     .listRowBackground(Color.deckGraphite)
                     .onChange(of: betterMusicEnabled) { BetterMusicProcessor.shared.isEnabled = $0 }
-                    Toggle(isOn: $volumeWarningEnabled) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Label("VolumeWarning", systemImage: "exclamationmark.triangle")
-                            Text("Loud song detection and auto-volume protection.")
-                                .font(.caption)
-                                .foregroundColor(.deckBone.opacity(0.6))
+                    NavigationLink {
+                        VolumeWarningView()
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 8) {
+                                    Label("VolumeWarning", systemImage: "exclamationmark.triangle")
+                                    if VolumeWarningService.shared.isEnabled {
+                                        Text("ACTIVE")
+                                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.deckBrass.opacity(0.3))
+                                            .foregroundColor(.deckBrass)
+                                            .clipShape(Capsule())
+                                    }
+                                }
+                                Text(VolumeWarningService.shared.isEnabled
+                                     ? "Decibel meter active \u{00B7} \(VolumeWarningService.shared.loudSongIDs.count) flagged"
+                                     : "Loud song detection & decibel meter side-app.")
+                                    .font(.caption)
+                                    .foregroundColor(.deckBone.opacity(0.6))
+                            }
+                            Spacer()
                         }
                     }
-                    .tint(.deckBrass)
                     .foregroundColor(.deckBone)
                     .listRowBackground(Color.deckGraphite)
-                    .onChange(of: volumeWarningEnabled) { VolumeWarningService.shared.isEnabled = $0 }
-                    if volumeWarningEnabled {
-                        Toggle(isOn: $volumeWarningAutoSkip) {
-                            Text("Automatically skip over loud songs")
-                                .font(.subheadline)
-                                .foregroundColor(.deckBone.opacity(0.8))
-                        }
-                        .tint(.deckBrass)
-                        .foregroundColor(.deckBone)
-                        .listRowBackground(Color.deckGraphite)
-                        .onChange(of: volumeWarningAutoSkip) { VolumeWarningService.shared.autoSkip = $0 }
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text("Threshold: \(volumeWarningThreshold, specifier: "%.0f") dB")
-                                    .font(.subheadline)
-                                    .foregroundColor(.deckBone.opacity(0.8))
-                                Spacer()
-                            }
-                            Slider(value: $volumeWarningThreshold, in: 10...200, step: 1)
-                                .tint(.deckBrass)
-                                .onChange(of: volumeWarningThreshold) { VolumeWarningService.shared.thresholdDB = Float($0) }
-                        }
-                        .listRowBackground(Color.deckGraphite)
-                    }
                     Toggle(isOn: $deblytesEnabled) {
                         VStack(alignment: .leading, spacing: 4) {
                             Label("DeBlytes", systemImage: "memorychip")

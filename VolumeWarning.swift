@@ -1,64 +1,743 @@
 import AVFoundation
+import Combine
 import Foundation
+import SwiftUI
 
-// MARK: - VolumeWarning
+// MARK: - VolumeWarning Service
 
-/// Detects loud audio passages and provides auto-skip and auto-volume features.
+/// Continuous sample-accurate decibel meter and audio protection service.
+/// Scans every sample frame of a song. If ANY sample/nanosecond violates the
+/// configured decibel threshold, the entire song is flagged as loud.
 final class VolumeWarningService: ObservableObject {
     static let shared = VolumeWarningService()
 
-    @Published var isEnabled = false
-    @Published var autoSkip = true
-    @Published var autoWarn = true
-    @Published var thresholdDB: Float = 20.0 // 10-200 dB range
+    // MARK: - Persisted Settings
 
-    /// Song IDs flagged as loud
+    @Published var isEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isEnabled, forKey: "volumewarning_enabled")
+            if isEnabled {
+                reevaluateAllCachedSongs()
+                scanCurrentSessionIfNeeded()
+            }
+        }
+    }
+
+    @Published var autoSkip: Bool {
+        didSet {
+            UserDefaults.standard.set(autoSkip, forKey: "volumewarning_autoskip")
+        }
+    }
+
+    @Published var autoVolumeLimit: Bool {
+        didSet {
+            UserDefaults.standard.set(autoVolumeLimit, forKey: "volumewarning_autovolume")
+        }
+    }
+
+    @Published var thresholdDB: Float {
+        didSet {
+            UserDefaults.standard.set(Double(thresholdDB), forKey: "volumewarning_threshold")
+            reevaluateAllCachedSongs()
+        }
+    }
+
+    // MARK: - State & Cache
+
+    /// Song IDs that violate the decibel threshold or were manually flagged.
     @Published private(set) var loudSongIDs: Set<UUID> = []
 
-    // MARK: - Marking
+    /// Peak decibel measured for each song (sample-accurate across entire file).
+    @Published private(set) var peakDBBySongID: [UUID: Float] = [:]
+
+    /// Scanning progress state.
+    @Published private(set) var isScanning: Bool = false
+    @Published private(set) var scanProgress: Double = 0.0
+    @Published private(set) var currentScanningTitle: String = ""
+
+    /// Volume scale applied when autoVolumeLimit is triggered (25% volume).
+    static let autoVolumeFactor: Float = 0.25
+
+    // MARK: - Keys
+
+    private let loudSongIDsKey = "volumewarning_loud_ids"
+    private let peakCacheKey = "volumewarning_peak_cache"
+
+    // MARK: - Initialization
+
+    private init() {
+        self.isEnabled = UserDefaults.standard.bool(forKey: "volumewarning_enabled")
+
+        if UserDefaults.standard.object(forKey: "volumewarning_autoskip") != nil {
+            self.autoSkip = UserDefaults.standard.bool(forKey: "volumewarning_autoskip")
+        } else {
+            self.autoSkip = true
+        }
+
+        if UserDefaults.standard.object(forKey: "volumewarning_autovolume") != nil {
+            self.autoVolumeLimit = UserDefaults.standard.bool(forKey: "volumewarning_autovolume")
+        } else {
+            self.autoVolumeLimit = true
+        }
+
+        let savedThreshold = UserDefaults.standard.double(forKey: "volumewarning_threshold")
+        if savedThreshold > 0 {
+            self.thresholdDB = Float(savedThreshold)
+        } else {
+            self.thresholdDB = 85.0 // Recommended safe decibel threshold
+        }
+
+        loadPersistedData()
+    }
+
+    // MARK: - Decibel Math
+
+    /// Converts normalized linear amplitude [0.0 ... 1.0+] to Sound Pressure Level (SPL) dB.
+    /// Full digital scale (1.0 peak) corresponds to 100 dB SPL.
+    /// Silence (0.0) corresponds to 0 dB SPL.
+    static func amplitudeToDecibels(_ amplitude: Float) -> Float {
+        guard amplitude > 0.00001 else { return 0.0 }
+        let dbFS = 20.0 * log10(max(amplitude, 0.00001))
+        return max(0.0, 100.0 + dbFS)
+    }
+
+    // MARK: - Sample-Accurate Waveform Scanning
+
+    /// Scans EVERY single sample frame across all channels of the audio file.
+    /// If even one sample violates the decibel threshold, the song peak reflects it.
+    static func analyzePeakDB(for url: URL) -> Float? {
+        guard let audioFile = try? AVAudioFile(forReading: url) else { return nil }
+        let format = audioFile.processingFormat
+        let frameCapacity = AVAudioFrameCount(16384)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCapacity) else { return nil }
+
+        var maxPeak: Float = 0.0
+        while true {
+            do {
+                try audioFile.read(into: buffer)
+            } catch {
+                break
+            }
+            guard buffer.frameLength > 0 else { break }
+            guard let floatData = buffer.floatChannelData else { continue }
+
+            let channelCount = Int(format.channelCount)
+            let frames = Int(buffer.frameLength)
+            for channel in 0..<channelCount {
+                let channelData = floatData[channel]
+                for frame in 0..<frames {
+                    let val = abs(channelData[frame])
+                    if val > maxPeak {
+                        maxPeak = val
+                    }
+                }
+            }
+        }
+
+        guard maxPeak > 0 else { return 0.0 }
+        return amplitudeToDecibels(maxPeak)
+    }
+
+    // MARK: - Song Analysis & Flagging
+
+    /// Scans a single song, saves its peak dB, and updates flagged status.
+    @discardableResult
+    func analyzeSong(_ song: Song) -> Float? {
+        guard let peak = Self.analyzePeakDB(for: song.fileURL) else { return nil }
+        DispatchQueue.main.async {
+            self.peakDBBySongID[song.id] = peak
+            if peak >= self.thresholdDB {
+                self.loudSongIDs.insert(song.id)
+            } else {
+                self.loudSongIDs.remove(song.id)
+            }
+            self.savePersistedData()
+        }
+        return peak
+    }
+
+    /// Asynchronously scans an array of songs in the background.
+    func scanSongs(_ songs: [Song]) async {
+        guard !songs.isEmpty else { return }
+
+        await MainActor.run {
+            self.isScanning = true
+            self.scanProgress = 0.0
+        }
+
+        let total = Double(songs.count)
+        var measured: [(UUID, Float)] = []
+
+        for (index, song) in songs.enumerated() {
+            await MainActor.run {
+                self.currentScanningTitle = song.title
+                self.scanProgress = Double(index) / total
+            }
+
+            if let peak = Self.analyzePeakDB(for: song.fileURL) {
+                measured.append((song.id, peak))
+            }
+        }
+
+        await MainActor.run {
+            for (id, peak) in measured {
+                self.peakDBBySongID[id] = peak
+                if peak >= self.thresholdDB {
+                    self.loudSongIDs.insert(id)
+                } else {
+                    self.loudSongIDs.remove(id)
+                }
+            }
+            self.isScanning = false
+            self.scanProgress = 1.0
+            self.currentScanningTitle = ""
+            self.savePersistedData()
+        }
+    }
+
+    /// Scans session songs in the background if they haven't been metered yet.
+    func scanCurrentSessionIfNeeded() {
+        let songs = SessionModel.shared.songs
+        let unscanned = songs.filter { self.peakDBBySongID[$0.id] == nil }
+        guard !unscanned.isEmpty else { return }
+        Task {
+            await self.scanSongs(unscanned)
+        }
+    }
+
+    /// Re-evaluates all cached songs against the current decibel threshold.
+    func reevaluateAllCachedSongs() {
+        var updated = loudSongIDs
+        for (id, peak) in peakDBBySongID {
+            if peak >= thresholdDB {
+                updated.insert(id)
+            } else {
+                updated.remove(id)
+            }
+        }
+        self.loudSongIDs = updated
+        savePersistedData()
+    }
+
+    // MARK: - Manual Marking
 
     func markAsLoud(_ songID: UUID) {
         loudSongIDs.insert(songID)
+        savePersistedData()
     }
 
     func markAsQuiet(_ songID: UUID) {
         loudSongIDs.remove(songID)
+        savePersistedData()
+    }
+
+    func toggleLoud(_ songID: UUID) {
+        if isLoud(songID) {
+            markAsQuiet(songID)
+        } else {
+            markAsLoud(songID)
+        }
     }
 
     func isLoud(_ songID: UUID) -> Bool {
         loudSongIDs.contains(songID)
     }
 
-    // MARK: - Detection (peak amplitude analysis)
+    func shouldSkip(_ songID: UUID) -> Bool {
+        isEnabled && autoSkip && isLoud(songID)
+    }
 
-    /// Analyze audio file for peak loudness.
-    /// Returns peak dB value for the file.
-    static func analyzePeakDB(for url: URL) -> Float? {
-        guard let audioFile = try? AVAudioFile(forReading: url) else { return nil }
-        let format = audioFile.processingFormat
-        let frameCapacity = AVAudioFrameCount(8192)
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCapacity) else { return nil }
+    func peakDB(for songID: UUID) -> Float? {
+        peakDBBySongID[songID]
+    }
 
-        var peak: Float = 0
-        while true {
-            try? audioFile.read(into: buffer)
-            guard buffer.frameLength > 0 else { break }
-            guard let floatData = buffer.floatChannelData else { continue }
+    // MARK: - Persistence
 
-            let channelCount = Int(format.channelCount)
-            for channel in 0..<channelCount {
-                let data = floatData[channel]
-                for frame in 0..<Int(buffer.frameLength) {
-                    let absVal = abs(data[frame])
-                    if absVal > peak { peak = absVal }
+    private func savePersistedData() {
+        let idStrings = loudSongIDs.map { $0.uuidString }
+        UserDefaults.standard.set(idStrings, forKey: loudSongIDsKey)
+
+        var peakDict: [String: Float] = [:]
+        for (id, peak) in peakDBBySongID {
+            peakDict[id.uuidString] = peak
+        }
+        UserDefaults.standard.set(peakDict, forKey: peakCacheKey)
+    }
+
+    private func loadPersistedData() {
+        if let idStrings = UserDefaults.standard.stringArray(forKey: loudSongIDsKey) {
+            self.loudSongIDs = Set(idStrings.compactMap { UUID(uuidString: $0) })
+        }
+        if let peakDict = UserDefaults.standard.dictionary(forKey: peakCacheKey) as? [String: Float] {
+            var loaded: [UUID: Float] = [:]
+            for (key, val) in peakDict {
+                if let id = UUID(uuidString: key) {
+                    loaded[id] = val
+                }
+            }
+            self.peakDBBySongID = loaded
+        }
+    }
+}
+
+// MARK: - VolumeWarning Side-App View
+
+struct VolumeWarningView: View {
+    @ObservedObject private var service = VolumeWarningService.shared
+    @ObservedObject private var session = SessionModel.shared
+    @ObservedObject private var library = SongLibrary.shared
+    @State private var searchText = ""
+
+    private var allSongs: [Song] {
+        var seen = Set<UUID>()
+        var list: [Song] = []
+        for s in session.songs {
+            if seen.insert(s.id).inserted { list.append(s) }
+        }
+        for s in library.songs {
+            if seen.insert(s.id).inserted { list.append(s) }
+        }
+        if searchText.isEmpty { return list }
+        return list.filter {
+            $0.title.localizedCaseInsensitiveContains(searchText) ||
+            ($0.artist?.localizedCaseInsensitiveContains(searchText) ?? false)
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            Color.deckCharcoal.ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 20) {
+                    headerCard
+                    statusAndToggleCard
+                    decibelMeterCard
+                    optionsCard
+                    scanActionCard
+                    songsListCard
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 20)
+            }
+        }
+        .navigationTitle("VolumeWarning")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            service.scanCurrentSessionIfNeeded()
+        }
+    }
+
+    // MARK: - Header Card
+
+    private var headerCard: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 28))
+                    .foregroundColor(service.isEnabled ? .deckBrass : .deckBone.opacity(0.4))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("VOLUME WARNING")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .tracking(3)
+                        .foregroundColor(.deckBrass)
+                    Text("Side-App · Decibel Meter")
+                        .font(.system(.title3, design: .serif))
+                        .foregroundColor(.deckBone)
+                }
+                Spacer()
+                Text(service.isEnabled ? "ACTIVE" : "OFF")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(service.isEnabled ? Color.deckBrass.opacity(0.25) : Color.deckHairline.opacity(0.3))
+                    .foregroundColor(service.isEnabled ? .deckBrass : .deckBone.opacity(0.5))
+                    .clipShape(Capsule())
+            }
+            Text("Continuous full-waveform decibel metering. If any nanosecond of a song exceeds the decibel threshold, the entire song is flagged as loud.")
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundColor(.deckBone.opacity(0.65))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(16)
+        .background(Color.deckGraphite)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.deckHairline, lineWidth: 1))
+    }
+
+    // MARK: - Status & Master Toggle
+
+    private var statusAndToggleCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Toggle(isOn: $service.isEnabled) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Enable VolumeWarning")
+                        .font(.system(.body, design: .serif))
+                        .foregroundColor(.deckBone)
+                    Text("Scans all incoming and library audio tracks.")
+                        .font(.caption)
+                        .foregroundColor(.deckBone.opacity(0.6))
+                }
+            }
+            .tint(.deckBrass)
+        }
+        .padding(16)
+        .background(Color.deckGraphite)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.deckHairline, lineWidth: 1))
+    }
+
+    // MARK: - Decibel Meter & Threshold Setting
+
+    private var decibelMeterCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Label("DECIBEL METER THRESHOLD", systemImage: "waveform.badge.exclamationmark")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .tracking(2)
+                    .foregroundColor(.deckBrass)
+                Spacer()
+                Text("\(Int(service.thresholdDB)) dB")
+                    .font(.system(.title2, design: .monospaced))
+                    .bold()
+                    .foregroundColor(thresholdColor(service.thresholdDB))
+            }
+
+            // Meter Scale Visualization
+            VStack(spacing: 6) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        // Background gradient track
+                        LinearGradient(
+                            stops: [
+                                .init(color: .green.opacity(0.8), location: 0.0),
+                                .init(color: .yellow.opacity(0.8), location: 0.5),
+                                .init(color: .orange.opacity(0.8), location: 0.75),
+                                .init(color: .red.opacity(0.9), location: 1.0)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(height: 12)
+                        .clipShape(Capsule())
+
+                        // Threshold Indicator Needle
+                        let ratio = CGFloat(max(0, min(1, (service.thresholdDB - 10) / 130)))
+                        Rectangle()
+                            .fill(Color.white)
+                            .frame(width: 4, height: 20)
+                            .cornerRadius(2)
+                            .shadow(color: .black.opacity(0.5), radius: 2)
+                            .offset(x: max(0, min(geo.size.width - 4, geo.size.width * ratio - 2)))
+                    }
+                }
+                .frame(height: 20)
+
+                HStack {
+                    Text("10 dB (Quiet)").font(.system(size: 9, design: .monospaced)).foregroundColor(.green.opacity(0.8))
+                    Spacer()
+                    Text("70 dB").font(.system(size: 9, design: .monospaced)).foregroundColor(.yellow.opacity(0.8))
+                    Spacer()
+                    Text("85 dB (Loud)").font(.system(size: 9, design: .monospaced)).foregroundColor(.orange.opacity(0.8))
+                    Spacer()
+                    Text("140 dB (Extreme)").font(.system(size: 9, design: .monospaced)).foregroundColor(.red.opacity(0.8))
+                }
+            }
+
+            Slider(value: $service.thresholdDB, in: 10...140, step: 1)
+                .tint(thresholdColor(service.thresholdDB))
+
+            Text("Any track whose waveform peaks at or above \(Int(service.thresholdDB)) dB at ANY nanosecond is automatically flagged.")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundColor(.deckBone.opacity(0.55))
+        }
+        .padding(16)
+        .background(Color.deckGraphite)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.deckHairline, lineWidth: 1))
+    }
+
+    private func thresholdColor(_ db: Float) -> Color {
+        if db < 70 { return .green }
+        if db < 85 { return .yellow }
+        if db < 100 { return .orange }
+        return .red
+    }
+
+    // MARK: - Options Card
+
+    private var optionsCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("PLAYBACK OPTIONS")
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .tracking(2)
+                .foregroundColor(.deckBrass)
+
+            Toggle(isOn: $service.autoSkip) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Automatically skip loud songs")
+                        .font(.system(.body, design: .serif))
+                        .foregroundColor(.deckBone)
+                    Text("Bypasses flagged tracks completely during playback.")
+                        .font(.caption)
+                        .foregroundColor(.deckBone.opacity(0.6))
+                }
+            }
+            .tint(.deckBrass)
+
+            Divider().overlay(Color.deckHairline)
+
+            Toggle(isOn: $service.autoVolumeLimit) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Auto-volume protection (25%)")
+                        .font(.system(.body, design: .serif))
+                        .foregroundColor(.deckBone)
+                    Text("Reduces volume to 25% if you confirm playing a flagged song.")
+                        .font(.caption)
+                        .foregroundColor(.deckBone.opacity(0.6))
+                }
+            }
+            .tint(.deckBrass)
+        }
+        .padding(16)
+        .background(Color.deckGraphite)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.deckHairline, lineWidth: 1))
+    }
+
+    // MARK: - Scan Action Card
+
+    private var scanActionCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("METERING STATUS")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .tracking(2)
+                        .foregroundColor(.deckBrass)
+                    Text("\(service.peakDBBySongID.count) of \(allSongs.count) tracks metered \u{00B7} \(service.loudSongIDs.count) flagged")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundColor(.deckBone.opacity(0.7))
+                }
+                Spacer()
+                Button {
+                    Task {
+                        await service.scanSongs(allSongs)
+                    }
+                } label: {
+                    if service.isScanning {
+                        ProgressView().tint(.deckCharcoal)
+                    } else {
+                        Label("RESCAN", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    }
+                }
+                .buttonStyle(DeckButtonStyle(accent: true))
+                .disabled(service.isScanning || allSongs.isEmpty)
+            }
+
+            if service.isScanning {
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: service.scanProgress)
+                        .tint(.deckBrass)
+                    Text("Metering: \(service.currentScanningTitle)")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(.deckBone.opacity(0.6))
+                        .lineLimit(1)
                 }
             }
         }
-
-        guard peak > 0 else { return nil }
-        return 20 * log10(peak) // Convert to dB
+        .padding(16)
+        .background(Color.deckGraphite)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.deckHairline, lineWidth: 1))
     }
 
-    /// Check if auto-volume should be applied (reduces volume to 25%)
-    static let autoVolumeFactor: Float = 0.25
+    // MARK: - Songs Breakdown List
+
+    private var songsListCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("TRACKS & PEAK DECIBELS")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .tracking(2)
+                    .foregroundColor(.deckBrass)
+                Spacer()
+                Text("\(allSongs.count) TAPES")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.deckBone.opacity(0.5))
+            }
+
+            if allSongs.isEmpty {
+                Text("No songs in your library or session to meter.")
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundColor(.deckBone.opacity(0.4))
+                    .padding(.vertical, 8)
+            } else {
+                ForEach(allSongs) { song in
+                    songMeterRow(song)
+                }
+            }
+        }
+        .padding(16)
+        .background(Color.deckGraphite)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.deckHairline, lineWidth: 1))
+    }
+
+    private func songMeterRow(_ song: Song) -> some View {
+        let isFlagged = service.isLoud(song.id)
+        let peak = service.peakDB(for: song.id)
+
+        return HStack(spacing: 12) {
+            ArtworkView(url: song.artworkURL, size: 36)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(song.title)
+                    .font(.system(.subheadline, design: .serif))
+                    .foregroundColor(.deckBone)
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    if let p = peak {
+                        Text("\(Int(p)) dB")
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundColor(p >= service.thresholdDB ? .red : .green)
+                    } else {
+                        Text("Unmetered")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(.deckBone.opacity(0.4))
+                    }
+                    if let artist = song.artist, !artist.isEmpty {
+                        Text("\u{00B7} \(artist)")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(.deckBone.opacity(0.5))
+                            .lineLimit(1)
+                    }
+                }
+            }
+
+            Spacer()
+
+            // Flag badge & toggle button
+            Button {
+                service.toggleLoud(song.id)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: isFlagged ? "exclamationmark.triangle.fill" : "checkmark.shield")
+                    Text(isFlagged ? "LOUD" : "SAFE")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(isFlagged ? Color.red.opacity(0.2) : Color.deckHairline.opacity(0.4))
+                .foregroundColor(isFlagged ? .red : .green.opacity(0.8))
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.vertical, 6)
+        .overlay(Divider().overlay(Color.deckHairline), alignment: .bottom)
+    }
+}
+
+// MARK: - Current Song Loudness Sheet (Accessible from PlayerView)
+
+struct SongLoudnessSheet: View {
+    let song: Song
+    @ObservedObject private var service = VolumeWarningService.shared
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.deckCharcoal.ignoresSafeArea()
+                VStack(spacing: 24) {
+                    ArtworkView(url: song.artworkURL, size: 120)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .shadow(color: .black.opacity(0.4), radius: 12)
+
+                    VStack(spacing: 4) {
+                        Text(song.title)
+                            .font(.system(.title3, design: .serif))
+                            .foregroundColor(.deckBone)
+                            .multilineTextAlignment(.center)
+                        if let artist = song.artist {
+                            Text(artist)
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundColor(.deckBone.opacity(0.6))
+                        }
+                    }
+
+                    // Peak details
+                    VStack(spacing: 12) {
+                        HStack {
+                            Text("Measured Peak Loudness:")
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundColor(.deckBone.opacity(0.7))
+                            Spacer()
+                            if let peak = service.peakDB(for: song.id) {
+                                Text("\(Int(peak)) dB")
+                                    .font(.system(.title2, design: .monospaced))
+                                    .bold()
+                                    .foregroundColor(peak >= service.thresholdDB ? .red : .green)
+                            } else {
+                                Text("Pending")
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundColor(.deckBone.opacity(0.4))
+                            }
+                        }
+
+                        HStack {
+                            Text("Threshold Setting:")
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundColor(.deckBone.opacity(0.7))
+                            Spacer()
+                            Text("\(Int(service.thresholdDB)) dB")
+                                .font(.system(.body, design: .monospaced))
+                                .foregroundColor(.deckBrass)
+                        }
+
+                        Divider().overlay(Color.deckHairline)
+
+                        HStack {
+                            Text("Status:")
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundColor(.deckBone.opacity(0.7))
+                            Spacer()
+                            HStack(spacing: 4) {
+                                Image(systemName: service.isLoud(song.id) ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                                Text(service.isLoud(song.id) ? "FLAGGED AS LOUD" : "WITHIN SAFE LIMITS")
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            }
+                            .foregroundColor(service.isLoud(song.id) ? .red : .green)
+                        }
+                    }
+                    .padding(16)
+                    .background(Color.deckGraphite)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+
+                    Button {
+                        service.toggleLoud(song.id)
+                    } label: {
+                        Label(
+                            service.isLoud(song.id) ? "REMOVE LOUD FLAG" : "FLAG AS LOUD MANUALLY",
+                            systemImage: service.isLoud(song.id) ? "checkmark" : "exclamationmark.triangle"
+                        )
+                    }
+                    .buttonStyle(DeckButtonStyle(accent: true))
+
+                    Spacer()
+                }
+                .padding(24)
+            }
+            .navigationTitle("Decibel Meter")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("DONE") { dismiss() }
+                        .foregroundColor(.deckBrass)
+                }
+            }
+        }
+    }
 }
