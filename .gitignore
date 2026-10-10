@@ -1,0 +1,30 @@
+# macOS
+.DS_Store
+
+# Xcode
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+*.xcodeproj/*.mode1v3
+*.xcodeproj/*.mode2v3
+*.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+build/
+Package.resolved
+
+# IPA / Payload artifacts
+*.ipa
+Payload/
+
+# On-device AI models (downloaded at runtime, never committed)
+*.gguf
+*.safetensors
+Frameworks/AspaltAI/Models/
+
+# Misc
+*.log
