@@ -67,8 +67,10 @@ final class AspaltVision {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format)
-        guard let tiny = renderer.image { _ in image.draw(in: CGRect(x: 0, y: 0, width: 1, height: 1)) }
-            .cgImage,
+        let rendered = renderer.image { _ in
+            image.draw(in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        guard let tiny = rendered.cgImage,
             let data = tiny.dataProvider?.data,
             let byte = (data as NSData).bytes.assumingMemoryBound(to: UInt8.self) else {
             return "unknown tone"
