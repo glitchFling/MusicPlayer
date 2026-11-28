@@ -80,16 +80,22 @@ final class MusicPlayer: ObservableObject {
     }
 
     func load(_ song: Song) {
-        AspaltVision.shared.analyzeAndLog(song: song)
-        if VolumeWarningService.shared.isEnabled {
-            if VolumeWarningService.shared.isLoud(song.id) && VolumeWarningService.shared.autoVolumeLimit {
-                setVolume(VolumeWarningService.autoVolumeFactor)
-            } else if !VolumeWarningService.shared.isLoud(song.id) {
-                setVolume(1.0)
-            }
-        }
+#if MUSICPLAYER_ADDONS
+        let warning = VolumeWarningService.shared
+        guard !warning.shouldSkip(song.id) else { return }
+#endif
         do {
             let file = try AVAudioFile(forReading: song.fileURL)
+#if MUSICPLAYER_ADDONS
+            AspaltVision.shared.analyzeAndLog(song: song)
+            if warning.isEnabled {
+                if warning.isLoud(song.id) && warning.autoVolumeLimit {
+                    setVolume(VolumeWarningService.autoVolumeFactor)
+                } else if !warning.isLoud(song.id) {
+                    setVolume(1.0)
+                }
+            }
+#endif
             loadGeneration += 1
             let generation = loadGeneration
             stopProgressUpdates()
@@ -114,13 +120,6 @@ final class MusicPlayer: ObservableObject {
             startProgressUpdates()
             lastError = nil
         } catch {
-            loadGeneration += 1
-            stopProgressUpdates()
-            audioFile = nil
-            duration = 0
-            currentTime = 0
-            progressOffset = 0
-            playbackState = .idle
             lastError = .unableToLoad
         }
     }
@@ -139,6 +138,18 @@ final class MusicPlayer: ObservableObject {
         playerNode.pause()
         stopProgressUpdates()
         if playbackState == .playing { playbackState = .paused }
+    }
+
+    func unload() {
+        loadGeneration += 1
+        playerNode.stop()
+        stopProgressUpdates()
+        audioFile = nil
+        currentSong = nil
+        duration = 0
+        currentTime = 0
+        progressOffset = 0
+        playbackState = .idle
     }
 
     func seek(to time: TimeInterval) {

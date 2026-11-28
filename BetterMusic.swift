@@ -1,3 +1,4 @@
+#if MUSICPLAYER_ADDONS
 import AVFoundation
 import Foundation
 
@@ -102,3 +103,4 @@ extension BetterMusicProcessor {
     public static let trimIcon = "scissors"
     public static let vocalIcon = "person.wave.2"
 }
+#endif

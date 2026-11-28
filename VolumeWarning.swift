@@ -1,3 +1,4 @@
+#if MUSICPLAYER_ADDONS
 import AVFoundation
 import Combine
 import Foundation
@@ -116,7 +117,7 @@ final class VolumeWarningService: ObservableObject {
             do {
                 try audioFile.read(into: buffer)
             } catch {
-                break
+                return nil
             }
             guard buffer.frameLength > 0 else { break }
             guard let floatData = buffer.floatChannelData else { continue }
@@ -741,3 +742,4 @@ struct SongLoudnessSheet: View {
         }
     }
 }
+#endif

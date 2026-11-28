@@ -1,3 +1,4 @@
+#if MUSICPLAYER_ADDONS
 import AVFoundation
 import Foundation
 
@@ -29,3 +30,4 @@ public final class FocusOnMeService: ObservableObject {
         }
     }
 }
+#endif

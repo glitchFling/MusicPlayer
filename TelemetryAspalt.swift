@@ -1,3 +1,4 @@
+#if MUSICPLAYER_ADDONS
 import Combine
 import Foundation
 
@@ -125,3 +126,4 @@ private extension DateFormatter {
         return self
     }
 }
+#endif

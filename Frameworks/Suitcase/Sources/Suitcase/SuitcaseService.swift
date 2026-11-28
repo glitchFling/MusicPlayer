@@ -58,8 +58,8 @@ public struct SuitcaseService {
             guard let entryData = try? extractEntry(entry, from: data) else { continue }
             let safeName = sanitized(entry.fileName)
             let targetURL = tempDir.appendingPathComponent(safeName)
-            try? FileManager.default.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? entryData.write(to: targetURL, options: .atomic)
+            try FileManager.default.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try entryData.write(to: targetURL, options: .atomic)
             extracted.append(targetURL)
         }
         return extracted

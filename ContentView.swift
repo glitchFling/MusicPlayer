@@ -27,7 +27,9 @@ struct ContentView: View {
     @StateObject private var player = MusicPlayer()
     @ObservedObject private var library = SongLibrary.shared
     @ObservedObject private var session = SessionModel.shared
+#if MUSICPLAYER_ADDONS
     @ObservedObject private var virtualList = VirtualListStore.shared
+#endif
     @State private var playbackMode: PlaybackMode = .shuffle
     @State private var playHistory: [Song] = []
     @State private var isSelecting = false
@@ -49,16 +51,21 @@ struct ContentView: View {
     @State private var isScrubbing = false
     @State private var scrubTime: TimeInterval = 0
     @State private var showingSettings = false
+#if MUSICPLAYER_ADDONS
     @State private var showingNewPlaylist = false
     @State private var newPlaylistName = ""
     @AppStorage("virtuallist_enabled") private var virtualListEnabled = false
+#endif
+    @State private var showingClearAllConfirmation = false
     @State private var isImportingAudio = false
     @State private var importCompleted = 0
     @State private var importTotal = 0
+#if MUSICPLAYER_ADDONS
     @State private var loudSongToConfirm: Song?
     @State private var showingLoudSongConfirmation = false
     @State private var showingAutoSkipAlert = false
     @State private var autoSkippedSongTitle = ""
+#endif
 
     private var nextPlaybackMode: PlaybackMode {
         guard let index = PlaybackMode.allCases.firstIndex(of: playbackMode) else { return .shuffle }
@@ -66,6 +73,14 @@ struct ContentView: View {
     }
 
     private var isPlaying: Bool { player.playbackState == .playing }
+
+    private var importTypes: [UTType] {
+        var types: [UTType] = [.audio, .mp3, .mpeg4Audio, .wav, .aiff]
+#if MUSICPLAYER_ADDONS
+        types.append(.archive)
+#endif
+        return types
+    }
 
     var body: some View {
         NavigationStack {
@@ -98,18 +113,20 @@ struct ContentView: View {
                             Label("IMPORT MUSIC", systemImage: "tray.and.arrow.up.fill")
                         }
                         .buttonStyle(DeckButtonStyle())
+#if MUSICPLAYER_ADDONS
                         Button { showingImporter = true } label: {
                             Label("IMPORT ZIP", systemImage: "shippingbox")
                         }
                         .buttonStyle(DeckButtonStyle(accent: true))
                         .disabled(isImportingAudio)
+#endif
                         libraryList
                     }
                     .padding(24)
                 }
             }
         }
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.audio, .mp3, .mpeg4Audio, .wav, .aiff, .archive], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: importTypes, allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
                 importTotal = urls.count
@@ -117,21 +134,24 @@ struct ContentView: View {
                 isImportingAudio = !urls.isEmpty
                 Task {
                     for url in urls {
-                        let ext = url.pathExtension.lowercased()
-                        if ext == "zip" {
+#if MUSICPLAYER_ADDONS
+                        if url.pathExtension.lowercased() == "zip" {
                             await importZIP(url)
-                        } else {
-                            if let song = await library.importSong(from: url) {
-                                session.addToSession(song)
-                            }
-                            importCompleted += 1
+                            continue
                         }
+#endif
+                        if let song = await library.importSong(from: url) {
+                            session.addToSession(song)
+                        }
+                        importCompleted += 1
                     }
                     await MainActor.run {
                         isImportingAudio = false
+#if MUSICPLAYER_ADDONS
                         if VolumeWarningService.shared.isEnabled {
                             VolumeWarningService.shared.scanCurrentSessionIfNeeded()
                         }
+#endif
                     }
                 }
             case .failure: library.lastError = .accessDenied
@@ -169,13 +189,32 @@ struct ContentView: View {
         .onOpenURL { url in
             handlePresetURL(url)
         }
+#if MUSICPLAYER_ADDONS
         .onAppear {
-            session.populateFromLibrary(library)
             VirtualListStore.shared.isEnabled = virtualListEnabled
             if VolumeWarningService.shared.isEnabled {
                 VolumeWarningService.shared.scanCurrentSessionIfNeeded()
             }
         }
+#endif
+        .alert("Clear All Songs?", isPresented: $showingClearAllConfirmation) {
+            Button("Clear All", role: .destructive) {
+                player.unload()
+                playHistory.removeAll()
+                selectedSongIDs.removeAll()
+                isSelecting = false
+                isScrubbing = false
+                scrubTime = 0
+#if MUSICPLAYER_ADDONS
+                loudSongToConfirm = nil
+#endif
+                session.clear()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes every song from the current session. Your imported files and saved playlists are kept.")
+        }
+#if MUSICPLAYER_ADDONS
         .alert("New Playlist", isPresented: $showingNewPlaylist) {
             TextField("Playlist name", text: $newPlaylistName)
             Button("CREATE") { createPlaylist() }
@@ -203,6 +242,7 @@ struct ContentView: View {
         } message: {
             Text("'\(autoSkippedSongTitle)' exceeds the \(Int(VolumeWarningService.shared.thresholdDB)) dB limit and was skipped because Auto-Skip is enabled.")
         }
+#endif
         .alert("Playback note", isPresented: errorPresented) {
             Button("OK") {
                 library.lastError = nil
@@ -247,9 +287,11 @@ struct ContentView: View {
     }
 
     private func isSongPlayable(_ song: Song) -> Bool {
+#if MUSICPLAYER_ADDONS
         if VolumeWarningService.shared.isEnabled && VolumeWarningService.shared.autoSkip {
             return !VolumeWarningService.shared.isLoud(song.id)
         }
+#endif
         return true
     }
 
@@ -280,6 +322,7 @@ struct ContentView: View {
     }
 
     private func requestPlaySong(_ song: Song) {
+#if MUSICPLAYER_ADDONS
         if VolumeWarningService.shared.isEnabled && VolumeWarningService.shared.isLoud(song.id) {
             if VolumeWarningService.shared.autoSkip {
                 autoSkippedSongTitle = song.title
@@ -291,6 +334,7 @@ struct ContentView: View {
                 return
             }
         }
+#endif
         player.setVolume(1.0)
         player.load(song)
     }
@@ -333,13 +377,7 @@ struct ContentView: View {
     }
 
     private func randomSong(excluding current: Song?) -> Song? {
-        guard !session.songs.isEmpty else { return nil }
-        let playable = session.songs.filter { isSongPlayable($0) }
-        let pool = playable.isEmpty ? session.songs : playable
-        let choices = pool.count > 1
-            ? pool.filter { $0.id != current?.id }
-            : pool
-        return choices.randomElement()
+        session.randomSong(excluding: current?.id, eligible: isSongPlayable)
     }
 
     private func advancePlayback() {
@@ -356,7 +394,7 @@ struct ContentView: View {
         case .repeatAll:
             guard let current = player.currentSong,
                   let index = session.songs.firstIndex(where: { $0.id == current.id }) else {
-                if let first = session.songs.first(where: { isSongPlayable($0) }) ?? session.songs.first {
+                if let first = session.songs.first(where: { isSongPlayable($0) }) {
                     player.load(first)
                 }
                 return
@@ -401,6 +439,7 @@ struct ContentView: View {
         }
     }
 
+#if MUSICPLAYER_ADDONS
     private func createPlaylist() {
         let name = newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
@@ -422,7 +461,7 @@ struct ContentView: View {
             defer { if hasAccess { zipURL.stopAccessingSecurityScopedResource() } }
             let extracted = try SuitcaseService.extractAudio(from: zipURL)
             for extractedURL in extracted {
-                if let song = await library.importSong(from: extractedURL) {
+                if let song = await library.importLocalSong(from: extractedURL) {
                     await MainActor.run { session.addToSession(song) }
                 }
             }
@@ -436,7 +475,7 @@ struct ContentView: View {
             await MainActor.run { library.lastError = .importFailed }
         }
     }
-
+#endif
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
@@ -473,17 +512,32 @@ struct ContentView: View {
 
     private var libraryList: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if virtualListEnabled && virtualList.hasPlaylists {
-                playlistNavigation
-            } else {
+            HStack {
+#if MUSICPLAYER_ADDONS
+                if virtualListEnabled && virtualList.hasPlaylists {
+                    playlistNavigation
+                } else {
+                    Text("SESSION").font(.system(size: 11, weight: .bold, design: .monospaced)).tracking(2).foregroundColor(.deckBone.opacity(0.55))
+                }
+#else
                 Text("SESSION").font(.system(size: 11, weight: .bold, design: .monospaced)).tracking(2).foregroundColor(.deckBone.opacity(0.55))
+#endif
+                Spacer()
+                Button {
+                    showingClearAllConfirmation = true
+                } label: {
+                    Label("Clear All", systemImage: "trash")
+                        .font(.subheadline)
+                }
+                .tint(.deckBrass)
+                .disabled(session.songs.isEmpty || isImportingAudio)
             }
             if session.songs.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("No tapes in the session yet.")
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundColor(.deckBone.opacity(0.5))
-                    Text("Import music or a ZIP above to get started.")
+                    Text("Import music above to get started.")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundColor(.deckBone.opacity(0.35))
                 }
@@ -506,11 +560,13 @@ struct ContentView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 4) {
                                     Text(song.title).lineLimit(1)
+#if MUSICPLAYER_ADDONS
                                     if VolumeWarningService.shared.isEnabled && VolumeWarningService.shared.isLoud(song.id) {
                                         Image(systemName: "exclamationmark.triangle.fill")
                                             .font(.system(size: 11))
                                             .foregroundColor(.red)
                                     }
+#endif
                                 }
                                 if let artist = song.artist, !artist.isEmpty {
                                     Text(artist).font(.system(size: 10, design: .monospaced)).foregroundColor(.deckBone.opacity(0.55)).lineLimit(1)
@@ -533,7 +589,7 @@ struct ContentView: View {
                         Button(role: .destructive) {
                             removeSong(song)
                         } label: {
-                            Label("Remove from Library", systemImage: "trash")
+                            Label("Remove from Session", systemImage: "trash")
                         }
                     }
                     .overlay(Divider().overlay(Color.deckHairline), alignment: .bottom)
@@ -557,6 +613,7 @@ struct ContentView: View {
         }
     }
 
+#if MUSICPLAYER_ADDONS
     private var playlistNavigation: some View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
@@ -608,6 +665,7 @@ struct ContentView: View {
             }
         }
     }
+#endif
 
     }
 

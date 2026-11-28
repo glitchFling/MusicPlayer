@@ -1,4 +1,4 @@
-import Core
+#if MUSICPLAYER_ADDONS
 import UIKit
 import Vision
 
@@ -93,3 +93,4 @@ final class AspaltVision {
         return "dominant: \(tone)"
     }
 }
+#endif

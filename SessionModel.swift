@@ -5,15 +5,29 @@ import Foundation
 final class SessionModel: ObservableObject {
     static let shared = SessionModel()
 
-    @Published private(set) var songs: [Song] = []
+    private static let savedSongIDsKey = "session_song_ids"
+
+    @Published private var queue: SongSession<Song> {
+        didSet {
+            UserDefaults.standard.set(queue.ids.map { $0.uuidString }, forKey: Self.savedSongIDsKey)
+        }
+    }
+
+    var songs: [Song] { queue.songs }
+
+    private init() {
+        let savedIDs = UserDefaults.standard.stringArray(forKey: Self.savedSongIDsKey)?
+            .compactMap { UUID(uuidString: $0) }
+        queue = SongSession(library: SongLibrary.shared.songs, savedIDs: savedIDs)
+    }
 
     func contains(_ song: Song) -> Bool {
-        songs.contains { $0.id == song.id }
+        queue.contains(song)
     }
 
     func addToSession(_ song: Song) {
         guard !contains(song) else { return }
-        songs.append(song)
+        queue.add(song)
     }
 
     func addToSession(_ songs: [Song]) {
@@ -21,20 +35,18 @@ final class SessionModel: ObservableObject {
     }
 
     func removeFromSession(_ song: Song) {
-        songs.removeAll { $0.id == song.id }
+        queue.remove(song)
     }
 
     func clear() {
-        songs.removeAll()
+        queue.clear()
     }
 
     func replaceAll(with songs: [Song]) {
-        self.songs = songs
+        queue = SongSession(library: songs)
     }
 
-    /// Populate the session from a persistent library on first launch.
-    func populateFromLibrary(_ library: SongLibrary) {
-        guard songs.isEmpty else { return }
-        songs = library.songs
+    func randomSong(excluding currentID: UUID?, eligible: (Song) -> Bool) -> Song? {
+        queue.randomSong(excluding: currentID, eligible: eligible)
     }
 }

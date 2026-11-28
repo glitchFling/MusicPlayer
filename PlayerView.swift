@@ -31,7 +31,9 @@ struct PlayerView: View {
     @State private var superPresetError: String?
     @State private var showingSuperPresetError = false
     @State private var superPresetErrorMessage = ""
+#if MUSICPLAYER_ADDONS
     @State private var showingLoudnessSheet = false
+#endif
 
     private var isPlaying: Bool { player.playbackState == .playing }
     private var accent: Color { accents.color }
@@ -101,11 +103,13 @@ struct PlayerView: View {
             Button("OK") { superPresetError = nil }
         } message: { Text(superPresetError ?? "") }
         .sheet(isPresented: $showingSuperPresets) { superPresetsSheet }
+#if MUSICPLAYER_ADDONS
         .sheet(isPresented: $showingLoudnessSheet) {
             if let song = player.currentSong {
                 SongLoudnessSheet(song: song)
             }
         }
+#endif
     }
 
     private var artworkAndDetails: some View {
@@ -116,6 +120,7 @@ struct PlayerView: View {
             VStack(spacing: 5) {
                 HStack(spacing: 6) {
                     Text("NOW PLAYING").font(.system(size: 10, weight: .bold, design: .monospaced)).tracking(2).foregroundColor(accent)
+#if MUSICPLAYER_ADDONS
                     if let current = player.currentSong {
                         Button {
                             showingLoudnessSheet = true
@@ -127,6 +132,7 @@ struct PlayerView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Volume Warning decibel status")
                     }
+#endif
                 }
                 Text(player.currentSong?.title ?? "Select a tape to begin").font(.system(.title2, design: .serif)).foregroundColor(.deckBone).multilineTextAlignment(.center).lineLimit(2)
                 Text(player.currentSong?.artist ?? (isPlaying ? "PLAYING" : "READY")).font(.system(size: 11, design: .monospaced)).foregroundColor(.deckBone.opacity(0.62)).lineLimit(1)

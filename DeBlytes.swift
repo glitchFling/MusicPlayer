@@ -1,4 +1,5 @@
-import Core
+#if MUSICPLAYER_ADDONS
+import Combine
 import Foundation
 
 // MARK: - DeBlytes Audio Cache
@@ -130,3 +131,4 @@ public final class DeBlytesService: ObservableObject {
         return meta
     }
 }
+#endif

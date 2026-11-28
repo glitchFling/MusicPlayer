@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingUpdates = false
+#if MUSICPLAYER_ADDONS
     @AppStorage("virtuallist_enabled") private var virtualListEnabled = false
     @AppStorage("bettermusic_enabled") private var betterMusicEnabled = false
     @AppStorage("volumewarning_enabled") private var volumeWarningEnabled = false
@@ -12,6 +13,7 @@ struct SettingsView: View {
     @AppStorage("volumewarning_autoskip") private var volumeWarningAutoSkip = true
     @AppStorage("volumewarning_threshold") private var volumeWarningThreshold: Double = 20.0
     @AppStorage("debyltes_speed") private var deblytesSpeed: Double = 10.0
+#endif
 
     var body: some View {
         ZStack {
@@ -32,6 +34,7 @@ struct SettingsView: View {
                     Text("SYSTEM")
                 }
 
+#if MUSICPLAYER_ADDONS
                 Section {
                     Toggle(isOn: $virtualListEnabled) {
                         VStack(alignment: .leading, spacing: 4) {
@@ -159,6 +162,7 @@ struct SettingsView: View {
                     Text("Logs are stored on-device in Files → MusicPlayer → Telemetry. No API keys, no network, no upload.")
                         .foregroundColor(.deckBone.opacity(0.6))
                 }
+#endif
             }
             .scrollContentBackground(.hidden)
             .foregroundColor(.deckBone)

@@ -43,9 +43,18 @@ public final class SongLibrary: ObservableObject {
     /// Imports a song and returns the newly-created `Song`, or `nil` on failure.
     @discardableResult
     public func importSong(from pickedURL: URL) async -> Song? {
+        await importSong(from: pickedURL, requiresSecurityScope: true)
+    }
+
+    @discardableResult
+    func importLocalSong(from url: URL) async -> Song? {
+        await importSong(from: url, requiresSecurityScope: false)
+    }
+
+    private func importSong(from pickedURL: URL, requiresSecurityScope: Bool) async -> Song? {
         let hasAccess = pickedURL.startAccessingSecurityScopedResource()
         defer { if hasAccess { pickedURL.stopAccessingSecurityScopedResource() } }
-        guard hasAccess else { lastError = .accessDenied; return nil }
+        guard hasAccess || !requiresSecurityScope else { lastError = .accessDenied; return nil }
 
         do { _ = try AVAudioFile(forReading: pickedURL) }
         catch { lastError = .unsupportedFormat; return nil }
@@ -53,19 +62,25 @@ public final class SongLibrary: ObservableObject {
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
             try fileManager.createDirectory(at: artworkDirectory, withIntermediateDirectories: true)
-            let id = UUID()
-            let destination = directory.appendingPathComponent("\(id.uuidString).\(pickedURL.pathExtension)")
-            try fileManager.copyItem(at: pickedURL, to: destination)
-
-            let asset = AVAsset(url: destination)
+            let asset = AVAsset(url: pickedURL)
             let metadata = (try? await asset.load(.commonMetadata)) ?? []
             let artistItem = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtist).first
             let artist = try? await artistItem?.load(.stringValue)
             let artworkItem = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtwork).first
             let artworkData = try? await artworkItem?.load(.dataValue)
+            let title = pickedURL.deletingPathExtension().lastPathComponent
+            if let existing = songs.first(where: {
+                $0.title == title && fileManager.contentsEqual(atPath: $0.fileURL.path, andPath: pickedURL.path)
+            }) {
+                return existing
+            }
+
+            let id = UUID()
+            let destination = directory.appendingPathComponent("\(id.uuidString).\(pickedURL.pathExtension)")
+            try fileManager.copyItem(at: pickedURL, to: destination)
             let artworkURL = cacheArtwork(artworkData ?? nil, id: id)
 
-            let song = Song(id: id, title: pickedURL.deletingPathExtension().lastPathComponent, artist: artist ?? nil, fileURL: destination, artworkURL: artworkURL)
+            let song = Song(id: id, title: title, artist: artist ?? nil, fileURL: destination, artworkURL: artworkURL)
             songs.insert(song, at: 0)
             persist()
             return song
@@ -79,6 +94,7 @@ public final class SongLibrary: ObservableObject {
         let fileManager = FileManager.default
         let staging = fileManager.temporaryDirectory.appendingPathComponent("SongExport-\(UUID().uuidString)", isDirectory: true)
         let archiveURL = fileManager.temporaryDirectory.appendingPathComponent(name)
+        defer { try? fileManager.removeItem(at: staging) }
         do {
             try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
             var usedNames = Set<String>()
@@ -95,15 +111,19 @@ public final class SongLibrary: ObservableObject {
                 try fileManager.copyItem(at: song.fileURL, to: staging.appendingPathComponent(candidate))
             }
             var coordinatorError: NSError?
-            var producedArchive: URL?
+            var copyResult: Result<Void, Error>?
             NSFileCoordinator().coordinate(readingItemAt: staging, options: .forUploading, error: &coordinatorError) { url in
-                try? fileManager.removeItem(at: archiveURL)
-                try? fileManager.copyItem(at: url, to: archiveURL)
-                producedArchive = archiveURL
+                copyResult = Result {
+                    if fileManager.fileExists(atPath: archiveURL.path) {
+                        try fileManager.removeItem(at: archiveURL)
+                    }
+                    try fileManager.copyItem(at: url, to: archiveURL)
+                }
             }
             if let coordinatorError { throw coordinatorError }
-            guard let producedArchive else { throw LibraryError.exportFailed }
-            return producedArchive
+            guard let copyResult else { throw LibraryError.exportFailed }
+            try copyResult.get()
+            return archiveURL
         } catch {
             try? fileManager.removeItem(at: archiveURL)
             throw LibraryError.exportFailed

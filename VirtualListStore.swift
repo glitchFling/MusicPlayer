@@ -1,4 +1,5 @@
-import Core
+#if MUSICPLAYER_ADDONS
+import Combine
 import Foundation
 
 // MARK: - Data Model
@@ -227,3 +228,4 @@ public final class VirtualListStore: ObservableObject {
         }
     }
 }
+#endif

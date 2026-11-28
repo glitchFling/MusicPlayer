@@ -21,14 +21,11 @@ struct PlaySongIntent: AppIntent {
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension(ext)
         try data.write(to: tempURL)
-        await library.importSong(from: tempURL)
-        try? FileManager.default.removeItem(at: tempURL)
-
-        if let song = library.songs.first(where: { !SessionModel.shared.contains($0) }) {
-            SessionModel.shared.addToSession(song)
-        } else if let song = library.songs.first {
-            SessionModel.shared.addToSession(song)
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        guard let song = await library.importLocalSong(from: tempURL) else {
+            throw library.lastError ?? SongLibrary.LibraryError.importFailed
         }
+        SessionModel.shared.addToSession(song)
 
         return .result()
     }

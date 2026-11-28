@@ -79,6 +79,7 @@ public final class SongLibrary: ObservableObject {
         let fileManager = FileManager.default
         let staging = fileManager.temporaryDirectory.appendingPathComponent("SongExport-\(UUID().uuidString)", isDirectory: true)
         let archiveURL = fileManager.temporaryDirectory.appendingPathComponent(name)
+        defer { try? fileManager.removeItem(at: staging) }
         do {
             try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
             var usedNames = Set<String>()
@@ -95,15 +96,19 @@ public final class SongLibrary: ObservableObject {
                 try fileManager.copyItem(at: song.fileURL, to: staging.appendingPathComponent(candidate))
             }
             var coordinatorError: NSError?
-            var producedArchive: URL?
+            var copyResult: Result<Void, Error>?
             NSFileCoordinator().coordinate(readingItemAt: staging, options: .forUploading, error: &coordinatorError) { url in
-                try? fileManager.removeItem(at: archiveURL)
-                try? fileManager.copyItem(at: url, to: archiveURL)
-                producedArchive = archiveURL
+                copyResult = Result {
+                    if fileManager.fileExists(atPath: archiveURL.path) {
+                        try fileManager.removeItem(at: archiveURL)
+                    }
+                    try fileManager.copyItem(at: url, to: archiveURL)
+                }
             }
             if let coordinatorError { throw coordinatorError }
-            guard let producedArchive else { throw LibraryError.exportFailed }
-            return producedArchive
+            guard let copyResult else { throw LibraryError.exportFailed }
+            try copyResult.get()
+            return archiveURL
         } catch {
             try? fileManager.removeItem(at: archiveURL)
             throw LibraryError.exportFailed
