@@ -110,26 +110,26 @@ func artworkPalette(from rgb: (Double, Double, Double)?) -> ArtworkPalette {
 final class ArtworkAccentStore: ObservableObject {
     @Published private(set) var palette = ArtworkPalette.fallback
     var color: Color { palette.accent }
-    private var cache: [UUID: ArtworkPalette] = [:]
+    private var cache: [URL: ArtworkPalette] = [:]
     private var generation = 0
 
     func update(for song: Song?) {
-        guard let song else {
+        generation += 1
+        guard let artworkURL = song?.artworkURL else {
             palette = .fallback
             return
         }
-        if let cached = cache[song.id] {
+        if let cached = cache[artworkURL] {
             palette = cached
             return
         }
-        generation += 1
         let currentGeneration = generation
-        let artworkURL = song.artworkURL
+        palette = .fallback
         Task.detached(priority: .utility) {
             let rgb = ArtworkAccent.rgb(for: artworkURL)
             await MainActor.run {
                 let resolved = artworkPalette(from: rgb)
-                self.cache[song.id] = resolved
+                self.cache[artworkURL] = resolved
                 guard self.generation == currentGeneration else { return }
                 self.palette = resolved
             }

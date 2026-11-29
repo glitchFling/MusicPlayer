@@ -4,6 +4,7 @@ import SwiftUI
 struct PlayerView: View {
     @ObservedObject var player: MusicPlayer
     @ObservedObject var session: SessionModel
+    @ObservedObject var accents: ArtworkAccentStore
     @Binding var playbackMode: PlaybackMode
     @Binding var speed: Float
     @Binding var reverbAmount: Float
@@ -17,7 +18,6 @@ struct PlayerView: View {
     let playRandomSong: () -> Void
     let exportSongs: ([Song], String?) -> Void
 
-    @StateObject private var accents = ArtworkAccentStore()
     @State private var showingPresets = false
     @State private var presetName = ""
     @State private var showingSavePreset = false
@@ -40,23 +40,13 @@ struct PlayerView: View {
     private var controlGradient: LinearGradient {
         LinearGradient(colors: [Color(red: 0.05, green: 0.10, blue: 0.25), Color(red: 0.25, green: 0.10, blue: 0.38), Color(red: 0.06, green: 0.55, blue: 0.68)], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
-    private var backgroundGradient: LinearGradient {
-        LinearGradient(
-            stops: [
-                .init(color: accents.palette.background.opacity(0.35), location: 0),
-                .init(color: accents.palette.secondary.opacity(0.72), location: 0.24),
-                .init(color: accents.palette.background, location: 0.54),
-                .init(color: accents.palette.secondary.opacity(0.62), location: 0.8),
-                .init(color: .deckCharcoal, location: 1)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
 
     var body: some View {
         ZStack {
-            backgroundGradient.ignoresSafeArea()
+            NowPlayingAtmosphere(
+                primary: accent,
+                secondary: Color(red: 0.52, green: 0.36, blue: 0.77)
+            )
             ScrollView {
                 VStack(spacing: 22) {
                     artworkAndDetails
@@ -72,7 +62,6 @@ struct PlayerView: View {
         }
         .navigationTitle("MP3 Player")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: player.currentSong?.id) { accents.update(for: player.currentSong) }
         .onChange(of: speed) { player.setSpeed($0) }
         .onChange(of: reverbAmount) { player.setReverb(amount: $0) }
         .sheet(isPresented: $showingPresets) { presetsSheet }
@@ -114,9 +103,7 @@ struct PlayerView: View {
 
     private var artworkAndDetails: some View {
         VStack(spacing: 14) {
-            ArtworkView(url: player.currentSong?.artworkURL, size: 240)
-                .clipShape(RoundedRectangle(cornerRadius: 18))
-                .shadow(color: accent.opacity(0.35), radius: 24, y: 10)
+            ArtworkView(url: player.currentSong?.artworkURL, size: 240, glow: .cover, tint: accent)
             VStack(spacing: 5) {
                 HStack(spacing: 6) {
                     Text("NOW PLAYING").font(.system(size: 10, weight: .bold, design: .monospaced)).tracking(2).foregroundColor(accent)
@@ -174,18 +161,18 @@ struct PlayerView: View {
                 } label: {
                     Label("EXPORT", systemImage: "square.and.arrow.up")
                 }
-                .buttonStyle(DeckButtonStyle(accent: true, accentColor: accent))
+                .buttonStyle(DeckButtonStyle())
                 .disabled(session.songs.isEmpty)
             }
             HStack(spacing: 10) {
                 Button("PRESETS") { showingPresets = true }
-                    .buttonStyle(DeckButtonStyle(accent: true, accentColor: accent))
+                    .buttonStyle(DeckButtonStyle())
                 Button("SAVE PRESET") { presetName = ""; showingSavePreset = true }
                     .buttonStyle(DeckButtonStyle())
             }
             HStack(spacing: 10) {
                 Button("SUPER PRESETS") { showingSuperPresets = true }
-                    .buttonStyle(DeckButtonStyle(accent: true, accentColor: accent))
+                    .buttonStyle(DeckButtonStyle())
                 Button("SAVE SUPER PRESET") { superPresetName = ""; showingSaveSuperPreset = true }
                     .buttonStyle(DeckButtonStyle())
             }

@@ -25,6 +25,7 @@ enum PlaybackMode: String, CaseIterable {
 
 struct ContentView: View {
     @StateObject private var player = MusicPlayer()
+    @StateObject private var artworkAccent = ArtworkAccentStore()
     @ObservedObject private var library = SongLibrary.shared
     @ObservedObject private var session = SessionModel.shared
 #if MUSICPLAYER_ADDONS
@@ -93,6 +94,7 @@ struct ContentView: View {
                             PlayerView(
                                 player: player,
                                 session: session,
+                                accents: artworkAccent,
                                 playbackMode: $playbackMode,
                                 speed: $speed,
                                 reverbAmount: $reverbAmount,
@@ -188,6 +190,9 @@ struct ContentView: View {
         }
         .onOpenURL { url in
             handlePresetURL(url)
+        }
+        .task(id: player.currentSong?.artworkURL) {
+            artworkAccent.update(for: player.currentSong)
         }
 #if MUSICPLAYER_ADDONS
         .onAppear {
@@ -510,6 +515,11 @@ struct ContentView: View {
         }
     }
 
+    private func thumbnailGlow(for song: Song) -> ArtworkGlowStyle {
+        guard player.currentSong?.id == song.id else { return .idleThumbnail }
+        return isPlaying ? .playingThumbnail : .pausedThumbnail
+    }
+
     private var libraryList: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -556,7 +566,12 @@ struct ContentView: View {
                                 Image(systemName: selectedSongIDs.contains(song.id) ? "checkmark.circle.fill" : "circle")
                                     .foregroundColor(selectedSongIDs.contains(song.id) ? .deckBrass : .deckBone.opacity(0.5))
                             }
-                            ArtworkView(url: song.artworkURL, size: 42)
+                            ArtworkView(
+                                url: song.artworkURL,
+                                size: 42,
+                                glow: thumbnailGlow(for: song),
+                                tint: artworkAccent.color
+                            )
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 4) {
                                     Text(song.title).lineLimit(1)

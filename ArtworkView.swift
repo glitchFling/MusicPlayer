@@ -4,6 +4,8 @@ import UIKit
 struct ArtworkView: View {
     let url: URL?
     let size: CGFloat
+    var glow: ArtworkGlowStyle = .idleThumbnail
+    var tint: Color = .deckBrass
 
     var body: some View {
         Group {
@@ -15,8 +17,135 @@ struct ArtworkView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.deckHairline, lineWidth: 1))
+        .modifier(ArtworkGlow(tint: tint, style: glow))
         .accessibilityHidden(true)
+    }
+}
+
+struct NowPlayingAtmosphere: View {
+    let primary: Color
+    let secondary: Color
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+
+            ZStack {
+                Color.deckCharcoal
+
+                LinearGradient(
+                    stops: [
+                        .init(color: primary.opacity(0.17), location: 0),
+                        .init(color: primary.opacity(0.08), location: 0.36),
+                        .init(color: .clear, location: 0.78)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                RadialGradient(
+                    colors: [primary.opacity(0.44), .clear],
+                    center: UnitPoint(x: 0.05, y: 0.06),
+                    startRadius: 0,
+                    endRadius: width * 0.80
+                )
+
+                RadialGradient(
+                    colors: [secondary.opacity(0.38), .clear],
+                    center: UnitPoint(x: 0.95, y: 0.17),
+                    startRadius: 0,
+                    endRadius: width * 0.70
+                )
+
+                RadialGradient(
+                    colors: [primary.opacity(0.22), .clear],
+                    center: UnitPoint(x: 0.51, y: 0.43),
+                    startRadius: 0,
+                    endRadius: width * 0.60
+                )
+
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.54),
+                        .init(color: .deckCharcoal.opacity(0.76), location: 0.83),
+                        .init(color: .deckCharcoal, location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+enum ArtworkGlowStyle {
+    case cover
+    case playingThumbnail
+    case pausedThumbnail
+    case idleThumbnail
+
+    var isCover: Bool { self == .cover }
+
+    var haloOpacity: Double {
+        switch self {
+        case .cover: 0.48
+        case .playingThumbnail: 0.50
+        case .pausedThumbnail: 0.21
+        case .idleThumbnail: 0
+        }
+    }
+
+    var edgeOpacity: Double {
+        switch self {
+        case .cover: 0.70
+        case .playingThumbnail: 0.90
+        case .pausedThumbnail: 0.42
+        case .idleThumbnail: 0.13
+        }
+    }
+}
+
+private struct ArtworkGlow: ViewModifier {
+    let tint: Color
+    let style: ArtworkGlowStyle
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: style.isCover ? 18 : 7, style: .continuous)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .clipShape(shape)
+            .background {
+                if style != .idleThumbnail {
+                    shape
+                        .fill(tint.opacity(style.haloOpacity))
+                        .padding(style.isCover ? -4 : 1)
+                        .blur(radius: style.isCover ? 22 : 5)
+                        .offset(y: style.isCover ? 8 : 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay {
+                if style == .idleThumbnail {
+                    shape.strokeBorder(Color.deckHairline, lineWidth: 1)
+                } else {
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(style.edgeOpacity * 0.45),
+                                tint.opacity(style.edgeOpacity),
+                                .white.opacity(style.edgeOpacity * 0.12)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: style == .playingThumbnail ? 1.5 : 1
+                    )
+                }
+            }
     }
 }
