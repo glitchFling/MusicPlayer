@@ -624,6 +624,7 @@ struct ContentView: View {
                             if isSelecting {
                                 Image(systemName: selectedSongIDs.contains(song.id) ? "checkmark.circle.fill" : "circle")
                                     .foregroundColor(selectedSongIDs.contains(song.id) ? .deckBrass : .deckBone.opacity(0.5))
+                                    .accessibilityHidden(true)
                             }
                             ArtworkView(
                                 url: song.artworkURL,
@@ -651,6 +652,8 @@ struct ContentView: View {
                         }
                     }
                     .foregroundColor(.deckBone)
+                    .accessibilityAddTraits(isSelecting && selectedSongIDs.contains(song.id) ? .isSelected : [])
+                    .accessibilityIdentifier("session-song-\(song.id.uuidString)")
                     .padding(.vertical, 8)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button(role: .destructive) {

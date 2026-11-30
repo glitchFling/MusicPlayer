@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 import sys
-import uuid
 import wave
 
 
@@ -14,7 +13,7 @@ def seed_library(container: Path) -> None:
     if manifest.exists():
         raise FileExistsError("The smoke test requires a fresh simulator app container.")
 
-    song_id = uuid.uuid4()
+    song_id = "00000000-0000-0000-0000-000000000001"
     song_file = library / f"{song_id}.wav"
     with wave.open(str(song_file), "wb") as audio:
         audio.setnchannels(1)

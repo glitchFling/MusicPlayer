@@ -8,9 +8,9 @@ final class MusicPlayerSmokeTests: XCTestCase {
     func testClearAllStaysEmptyAfterRelaunch() {
         let app = XCUIApplication()
         app.launch()
-        let song = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS %@", "Smoke Test Audio")
-        ).firstMatch
+        let song = app.descendants(matching: .any)[
+            "session-song-00000000-0000-0000-0000-000000000001"
+        ].firstMatch
         if !song.waitForExistence(timeout: 3) { app.swipeUp() }
         XCTAssertTrue(song.waitForExistence(timeout: 5), app.debugDescription)
 

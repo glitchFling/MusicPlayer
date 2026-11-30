@@ -177,7 +177,23 @@ struct PlayerView: View {
 
     private var progressView: some View {
         VStack(spacing: 4) {
-            Slider(value: Binding(get: { isScrubbing ? scrubTime : player.currentTime }, set: { scrubTime = $0 }), in: 0...max(player.duration, 0.01), onEditingChanged: { editing in if editing { scrubTime = player.currentTime } else { player.seek(to: scrubTime) }; isScrubbing = editing }).tint(accent).disabled(player.duration <= 0)
+            Slider(
+                value: Binding(
+                    get: { isScrubbing ? scrubTime : player.currentTime },
+                    set: { time in
+                        if isScrubbing { scrubTime = time } else { player.seek(to: time) }
+                    }
+                ),
+                in: 0...max(player.duration, 0.01),
+                onEditingChanged: { editing in
+                    if editing { scrubTime = player.currentTime } else { player.seek(to: scrubTime) }
+                    isScrubbing = editing
+                }
+            )
+            .tint(accent)
+            .disabled(player.duration <= 0)
+            .accessibilityLabel("Playback position")
+            .accessibilityValue("\(formatTime(isScrubbing ? scrubTime : player.currentTime)) of \(formatTime(player.duration))")
             HStack { Text(formatTime(player.currentTime)); Spacer(); Text(formatTime(player.duration)) }.font(.system(size: 10, design: .monospaced)).foregroundColor(.deckBone.opacity(0.55))
         }
     }
@@ -231,8 +247,12 @@ struct PlayerView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack { Text("SPEED").font(.system(size: 11, weight: .bold, design: .monospaced)).tracking(2).foregroundColor(.deckBone.opacity(0.55)); Spacer(); Text("\(speed, specifier: "%.2fx")").font(.system(.body, design: .monospaced)).foregroundColor(accent) }
             Slider(value: $speed, in: 0.5...2, step: 0.01).tint(accent)
+                .accessibilityLabel("Playback speed")
+                .accessibilityValue(Text("\(speed, specifier: "%.2f") times"))
             HStack { Text("REVERB").font(.system(size: 11, weight: .bold, design: .monospaced)).tracking(2).foregroundColor(.deckBone.opacity(0.55)); Spacer(); Text("\(reverbAmount, specifier: "%.0f%%")").font(.system(.body, design: .monospaced)).foregroundColor(accent) }
             Slider(value: $reverbAmount, in: 0...100, step: 1).tint(accent)
+                .accessibilityLabel("Reverb")
+                .accessibilityValue(Text("\(reverbAmount, specifier: "%.0f") percent"))
         }
     }
 
