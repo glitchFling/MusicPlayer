@@ -108,3 +108,18 @@ jobs:
             -target arm64-apple-ios17.0-simulator \
             -swift-version 5 -D MUSICPLAYER_ADDONS \
             *.swift PortableCore/Sources/PortableCore/*.swift
+
+      - name: Build standalone frameworks for iOS Simulator
+        run: |
+          root="$PWD"
+          for package in Core BetterMusic DeBlytes FocusOnMe Suitcase VirtualList; do
+            echo "::group::Build $package"
+            (
+              cd "$root/Frameworks/$package"
+              xcodebuild -scheme "$package" \
+                -destination 'generic/platform=iOS Simulator' \
+                -derivedDataPath "$RUNNER_TEMP/framework-build/$package" \
+                CODE_SIGNING_ALLOWED=NO build
+            )
+            echo "::endgroup::"
+          done
