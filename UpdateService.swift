@@ -60,21 +60,18 @@ struct UpdateService {
     }
 
     private static func latestStableRelease() async throws -> Release {
-        guard let url = URL(string: "https://api.github.com/repos/\(repository)/releases") else {
+        guard let url = URL(string: "https://api.github.com/repos/\(repository)/releases/latest") else {
             throw UpdateError.invalidResponse
         }
         var request = URLRequest(url: url)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("MusicPlayer/1.0", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200..<300).contains(httpResponse.statusCode) else {
-            throw UpdateError.invalidResponse
-        }
-        let releases = try JSONDecoder().decode([Release].self, from: data)
-        guard let release = releases.first(where: { !$0.draft && !$0.prerelease }) else {
-            throw UpdateError.noRelease
-        }
+        guard let httpResponse = response as? HTTPURLResponse else { throw UpdateError.invalidResponse }
+        if httpResponse.statusCode == 404 { throw UpdateError.noRelease }
+        guard (200..<300).contains(httpResponse.statusCode) else { throw UpdateError.invalidResponse }
+        let release = try JSONDecoder().decode(Release.self, from: data)
+        guard !release.draft && !release.prerelease else { throw UpdateError.noRelease }
         return release
     }
 }

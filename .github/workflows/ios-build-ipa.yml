@@ -35,9 +35,6 @@ jobs:
       - name: Generate Xcode project
         run: bash Scripts/generate-ios-project.sh
 
-      # 4. Build an unsigned device app for release/share distribution.
-      #    NOTE: no `clean` here — it would wipe the frameworks built in step 1b.
-      #    Use Release to match the Release-iphoneos frameworks from step 1b.
       - name: Build for iOS device
         run: |
           xcodebuild \
@@ -46,7 +43,7 @@ jobs:
             -configuration Release \
             -destination "generic/platform=iOS" \
             -derivedDataPath "$PWD/DerivedData" \
-            MARKETING_VERSION="$APP_VERSION" \
+            MARKETING_VERSION="${APP_VERSION#v}" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             build
 
@@ -55,15 +52,15 @@ jobs:
       - name: Package unsigned IPA from device .app
         id: package_ipa
         run: |
-          APP_PATH=$(find $PWD/DerivedData -name "MusicPlayer.app" -not -path "*/Index.noindex/*" | head -1)
-          echo "Found .app at: $APP_PATH"
+          APP_PATH="$PWD/DerivedData/Build/Products/Release-iphoneos/MusicPlayer.app"
+          test -f "$APP_PATH/Info.plist"
 
           mkdir -p Payload
           cp -r "$APP_PATH" Payload/MusicPlayer.app
 
           zip -r MusicPlayer.ipa Payload/
           echo "IPA size: $(du -sh MusicPlayer.ipa)"
-          echo "ipa_path=$PWD/MusicPlayer.ipa" >> $GITHUB_OUTPUT
+          echo "ipa_path=$PWD/MusicPlayer.ipa" >> "$GITHUB_OUTPUT"
 
       # 6. Upload IPA as artifact
       - name: Upload unsigned IPA artifact
