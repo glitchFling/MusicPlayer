@@ -150,8 +150,21 @@ public final class SongLibrary: ObservableObject {
 
     private func loadManifest() {
         guard let data = try? Data(contentsOf: manifestURL), let stored = try? JSONDecoder().decode([Song].self, from: data) else { return }
-        songs = stored.filter { fileManager.fileExists(atPath: $0.fileURL.path) }
-        if songs.count != stored.count { persist() }
+        songs = stored.compactMap { song in
+            guard let audio = resolveLibraryFile(song.fileURL, in: directory) else { return nil }
+            let artwork = song.artworkURL.flatMap { resolveLibraryFile($0, in: artworkDirectory) }
+            return Song(id: song.id, title: song.title, artist: song.artist,
+                        fileURL: audio, artworkURL: artwork, dateAdded: song.dateAdded)
+        }
+        if songs != stored { persist() }
+    }
+
+    private func resolveLibraryFile(_ url: URL, in folder: URL) -> URL? {
+        guard url.isFileURL else { return nil }
+        if fileManager.fileExists(atPath: url.path) { return url }
+        guard url.deletingLastPathComponent().lastPathComponent == folder.lastPathComponent else { return nil }
+        let relocated = folder.appendingPathComponent(url.lastPathComponent)
+        return fileManager.fileExists(atPath: relocated.path) ? relocated : nil
     }
 
     private func writeManifest(_ songs: [Song]) throws {
