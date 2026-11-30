@@ -30,6 +30,14 @@ struct SettingsView: View {
                     }
                     .foregroundColor(.deckBone)
                     .listRowBackground(Color.deckGraphite)
+
+                    NavigationLink {
+                        BackupView()
+                    } label: {
+                        Label("Backup", systemImage: "externaldrive")
+                    }
+                    .foregroundColor(.deckBone)
+                    .listRowBackground(Color.deckGraphite)
                 } header: {
                     Text("SYSTEM")
                 }

@@ -89,6 +89,21 @@ enum ArtworkGlowStyle {
 
     var isCover: Bool { self == .cover }
 
+    var haloPadding: CGFloat {
+        switch self {
+        case .cover, .playingThumbnail: -4
+        case .pausedThumbnail, .idleThumbnail: 1
+        }
+    }
+
+    var haloRadius: CGFloat {
+        switch self {
+        case .cover: 22
+        case .playingThumbnail: 7
+        case .pausedThumbnail, .idleThumbnail: 5
+        }
+    }
+
     var haloOpacity: Double {
         switch self {
         case .cover: 0.48
@@ -123,8 +138,8 @@ private struct ArtworkGlow: ViewModifier {
                 if style != .idleThumbnail {
                     shape
                         .fill(tint.opacity(style.haloOpacity))
-                        .padding(style.isCover ? -4 : 1)
-                        .blur(radius: style.isCover ? 22 : 5)
+                        .padding(style.haloPadding)
+                        .blur(radius: style.haloRadius)
                         .offset(y: style.isCover ? 8 : 1)
                         .allowsHitTesting(false)
                 }
@@ -143,7 +158,7 @@ private struct ArtworkGlow: ViewModifier {
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: style == .playingThumbnail ? 1.5 : 1
+                        lineWidth: style == .playingThumbnail ? 2.5 : 1
                     )
                 }
             }

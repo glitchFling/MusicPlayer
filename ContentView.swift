@@ -111,6 +111,12 @@ struct ContentView: View {
                             Label("MP3 PLAYER", systemImage: "music.note.list")
                         }
                         .buttonStyle(DeckButtonStyle(accent: true))
+                        NavigationLink {
+                            PlaylistsView()
+                        } label: {
+                            Label("PLAYLISTS", systemImage: "music.note.list")
+                        }
+                        .buttonStyle(DeckButtonStyle())
                         Button { showingImporter = true } label: {
                             Label("IMPORT MUSIC", systemImage: "tray.and.arrow.up.fill")
                         }
@@ -257,6 +263,16 @@ struct ContentView: View {
             Text(errorMessage)
         }
         .onChange(of: speed) { player.setSpeed($0) }
+        .onChange(of: session.songs) { songs in
+            let filesByID = Dictionary(uniqueKeysWithValues: songs.map { ($0.id, $0.fileURL) })
+            playHistory.removeAll { filesByID[$0.id] != $0.fileURL }
+            selectedSongIDs.formIntersection(filesByID.keys)
+            if let current = player.currentSong, filesByID[current.id] != current.fileURL {
+                player.unload()
+                isScrubbing = false
+                scrubTime = 0
+            }
+        }
         .onChange(of: player.playbackState) { state in
             guard state == .finished else { return }
             advancePlayback()

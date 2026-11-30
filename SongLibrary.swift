@@ -12,6 +12,7 @@ public final class SongLibrary: ObservableObject {
         case unsupportedFormat
         case importFailed
         case exportFailed
+        case backupSongConflict(String)
 
         public var id: String { errorDescription ?? "library-error" }
         public var errorDescription: String? {
@@ -20,6 +21,7 @@ public final class SongLibrary: ObservableObject {
             case .unsupportedFormat: return "That file could not be read as audio. Try an MP3, M4A, WAV, or AIFF file."
             case .importFailed: return "The music file could not be copied into the library."
             case .exportFailed: return "The selected songs could not be prepared for sharing."
+            case .backupSongConflict(let title): return "The backup contains different audio for the existing song “\(title)”. No songs were replaced."
             }
         }
     }
@@ -135,6 +137,58 @@ public final class SongLibrary: ObservableObject {
         let cleaned = name.components(separatedBy: invalid).joined(separator: "-")
         let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "Untitled" : trimmed
+    }
+
+    func restoreBackupSongs(_ snapshots: [SuperPresetSong]) throws -> [Song] {
+        guard !snapshots.isEmpty else { return [] }
+        try fileManager.createDirectory(at: artworkDirectory, withIntermediateDirectories: true)
+        var newSongs: [Song] = []
+        var newFiles: [URL] = []
+        var restored: [Song] = []
+
+        do {
+            for snapshot in snapshots {
+                if let existing = songs.first(where: {
+                    $0.id == snapshot.id && fileManager.fileExists(atPath: $0.fileURL.path)
+                }) {
+                    let localAudio = try Data(contentsOf: existing.fileURL, options: .mappedIfSafe)
+                    guard localAudio == snapshot.audioData else {
+                        throw LibraryError.backupSongConflict(snapshot.title)
+                    }
+                    restored.append(existing)
+                    continue
+                }
+
+                let filename = UUID().uuidString
+                let audio = directory.appendingPathComponent(filename + "." + snapshot.fileExtension)
+                newFiles.append(audio)
+                try snapshot.audioData.write(to: audio, options: .atomic)
+                _ = try AVAudioFile(forReading: audio)
+
+                var artwork: URL?
+                if let data = snapshot.artworkData {
+                    let url = artworkDirectory.appendingPathComponent(filename + ".jpg")
+                    newFiles.append(url)
+                    try data.write(to: url, options: .atomic)
+                    artwork = url
+                }
+                let song = Song(id: snapshot.id, title: snapshot.title, artist: snapshot.artist,
+                                fileURL: audio, artworkURL: artwork)
+                newSongs.append(song)
+                restored.append(song)
+            }
+
+            if !newSongs.isEmpty {
+                let newIDs = Set(newSongs.map(\.id))
+                let updated = newSongs + songs.filter { !newIDs.contains($0.id) }
+                try JSONEncoder().encode(updated).write(to: manifestURL, options: .atomic)
+                songs = updated
+            }
+            return restored
+        } catch {
+            for url in newFiles { try? fileManager.removeItem(at: url) }
+            throw error
+        }
     }
 
     public func remove(_ song: Song) {

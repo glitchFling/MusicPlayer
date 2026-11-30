@@ -58,8 +58,10 @@ extension Color {
 enum ArtworkAccent {
     static let fallback = Color.deckBrass
 
-    static func rgb(for url: URL?) -> (Double, Double, Double)? {
-        guard let url, let image = UIImage(contentsOfFile: url.path), let cgImage = image.cgImage else { return nil }
+    typealias RGB = (red: Double, green: Double, blue: Double)
+
+    static func colors(for url: URL) -> (accent: RGB, average: RGB)? {
+        guard let image = UIImage(contentsOfFile: url.path), let cgImage = image.cgImage else { return nil }
         let size = 48
         var pixels = [UInt8](repeating: 0, count: size * size * 4)
         guard let context = CGContext(data: &pixels, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
@@ -67,10 +69,20 @@ enum ArtworkAccent {
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
 
         var candidates: [(score: Double, red: Double, green: Double, blue: Double)] = []
+        var totalRed = 0.0
+        var totalGreen = 0.0
+        var totalBlue = 0.0
+        var totalAlpha = 0.0
         for index in stride(from: 0, to: pixels.count, by: 4) {
-            let red = Double(pixels[index]) / 255
-            let green = Double(pixels[index + 1]) / 255
-            let blue = Double(pixels[index + 2]) / 255
+            let alpha = Double(pixels[index + 3])
+            guard alpha > 0 else { continue }
+            totalRed += Double(pixels[index])
+            totalGreen += Double(pixels[index + 1])
+            totalBlue += Double(pixels[index + 2])
+            totalAlpha += alpha
+            let red = Double(pixels[index]) / alpha
+            let green = Double(pixels[index + 1]) / alpha
+            let blue = Double(pixels[index + 2]) / alpha
             let maximum = max(red, green, blue)
             let minimum = min(red, green, blue)
             let saturation = maximum == 0 ? 0 : (maximum - minimum) / maximum
@@ -79,31 +91,35 @@ enum ArtworkAccent {
             let score = saturation * 0.7 + (1 - abs(luminance - 0.42)) * 0.3
             candidates.append((score, red, green, blue))
         }
-        guard !candidates.isEmpty else { return nil }
+        guard totalAlpha > 0 else { return nil }
+        let average = (totalRed / totalAlpha, totalGreen / totalAlpha, totalBlue / totalAlpha)
+        guard !candidates.isEmpty else { return (average, average) }
         candidates.sort { $0.score > $1.score }
         let sample = candidates.prefix(max(1, candidates.count / 12))
         let count = Double(sample.count)
         let red = sample.reduce(0) { $0 + $1.red } / count
         let green = sample.reduce(0) { $0 + $1.green } / count
         let blue = sample.reduce(0) { $0 + $1.blue } / count
-        return (red, green, blue)
+        return ((red, green, blue), average)
     }
 }
 
 struct ArtworkPalette {
     let accent: Color
+    let average: Color
     let background: Color
     let secondary: Color
 }
 
 extension ArtworkPalette {
-    static let fallback = ArtworkPalette(accent: .deckBrass, background: .deckCharcoal, secondary: .deckGraphite)
+    static let fallback = ArtworkPalette(accent: .deckBrass, average: .deckBrass, background: .deckCharcoal, secondary: .deckGraphite)
 }
 
-func artworkPalette(from rgb: (Double, Double, Double)?) -> ArtworkPalette {
-    guard let rgb else { return .fallback }
-    let base = Color(red: rgb.0, green: rgb.1, blue: rgb.2)
-    return ArtworkPalette(accent: base, background: base.opacity(0.52), secondary: base.opacity(0.22))
+func artworkPalette(from colors: (accent: ArtworkAccent.RGB, average: ArtworkAccent.RGB)?) -> ArtworkPalette {
+    guard let colors else { return .fallback }
+    let base = Color(red: colors.accent.red, green: colors.accent.green, blue: colors.accent.blue)
+    let average = Color(red: colors.average.red, green: colors.average.green, blue: colors.average.blue)
+    return ArtworkPalette(accent: base, average: average, background: base.opacity(0.52), secondary: base.opacity(0.22))
 }
 
 @MainActor
@@ -126,9 +142,9 @@ final class ArtworkAccentStore: ObservableObject {
         let currentGeneration = generation
         palette = .fallback
         Task.detached(priority: .utility) {
-            let rgb = ArtworkAccent.rgb(for: artworkURL)
+            let colors = ArtworkAccent.colors(for: artworkURL)
             await MainActor.run {
-                let resolved = artworkPalette(from: rgb)
+                let resolved = artworkPalette(from: colors)
                 self.cache[artworkURL] = resolved
                 guard self.generation == currentGeneration else { return }
                 self.palette = resolved

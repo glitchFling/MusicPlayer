@@ -3,7 +3,7 @@ import Foundation
 
 @MainActor
 final class PresetStore: ObservableObject {
-    struct Preset: Identifiable, Codable, Equatable {
+    struct Preset: Identifiable, Codable, Equatable, Sendable {
         let name: String
         let speed: Float
         let reverb: Float
@@ -61,10 +61,13 @@ final class PresetStore: ObservableObject {
 
     func save(_ preset: Preset) throws {
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        let filename = Self.sanitized(preset.name) + ".prst"
         let data = try PropertyListEncoder().encode(preset)
-        try data.write(to: directory.appendingPathComponent(filename), options: .atomic)
+        try data.write(to: fileURL(for: preset), options: .atomic)
         reload()
+    }
+
+    func fileURL(for preset: Preset) -> URL {
+        directory.appendingPathComponent(Self.sanitized(preset.name) + ".prst")
     }
 
     private static func sanitized(_ name: String) -> String {

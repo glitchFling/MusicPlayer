@@ -34,6 +34,7 @@ cat > MusicPlayerSrc/Info.plist << 'EOS'
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
   <key>LSRequiresIPhoneOS</key><true/>
+  <key>NSCameraUsageDescription</key><string>Take a picture to use as a playlist icon.</string>
   <key>UIFileSharingEnabled</key><true/>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
   <key>CFBundleURLTypes</key>
@@ -43,6 +44,18 @@ cat > MusicPlayerSrc/Info.plist << 'EOS'
       <key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
       <key>CFBundleURLSchemes</key>
       <array><string>musicplayer</string></array>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>app.musicplayer.vxmusic</string>
+      <key>UTTypeDescription</key><string>MusicPlayer Backup</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>vxmusic</string></array>
+      </dict>
     </dict>
   </array>
   <key>UILaunchScreen</key><dict/>
@@ -94,6 +107,8 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
   AA000047 = {isa = PBXBuildFile; fileRef = BB000047; };
   AA000048 = {isa = PBXBuildFile; fileRef = BB000048; };
   AA000049 = {isa = PBXBuildFile; fileRef = BB000049; };
+  AA000050 = {isa = PBXBuildFile; fileRef = BB000050; };
+  AA000051 = {isa = PBXBuildFile; fileRef = BB000051; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -123,6 +138,8 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
   BB000048 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AspaltVision.swift; sourceTree = "<group>"; };
   BB000049 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongSession.swift; sourceTree = "<group>"; };
   CC000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MusicPlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  BB000050 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupView.swift; sourceTree = "<group>"; };
+  BB000051 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -154,7 +171,7 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
   };
   EE000002 = {
     isa = PBXGroup;
-    children = (BB000001, BB000002, BB000003, BB000006, BB000007, BB000008, BB000009, BB000010, BB000011, BB000012, BB000013, BB000014, BB000015, BB000019, BB000040, BB000041, BB000042, BB000043, BB000044, BB000045, BB000046, BB000047, BB000048, BB000049);
+    children = (BB000001, BB000002, BB000003, BB000006, BB000007, BB000008, BB000009, BB000010, BB000011, BB000012, BB000013, BB000014, BB000015, BB000019, BB000040, BB000041, BB000042, BB000043, BB000044, BB000045, BB000046, BB000047, BB000048, BB000049, BB000050, BB000051);
 
     path = MusicPlayerSrc;
     sourceTree = "<group>";
@@ -215,7 +232,7 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
   FF000002 = {
     isa = PBXSourcesBuildPhase;
     buildActionMask = 2147483647;
-    files = (AA000001, AA000002, AA000003, AA000006, AA000007, AA000009, AA000010, AA000011, AA000012, AA000013, AA000014, AA000015, AA000019, AA000040, AA000041, AA000042, AA000043, AA000044, AA000045, AA000046, AA000047, AA000048, AA000049);
+    files = (AA000001, AA000002, AA000003, AA000006, AA000007, AA000009, AA000010, AA000011, AA000012, AA000013, AA000014, AA000015, AA000019, AA000040, AA000041, AA000042, AA000043, AA000044, AA000045, AA000046, AA000047, AA000048, AA000049, AA000050, AA000051);
     runOnlyForDeploymentPostprocessing = 0;
   };
 /* End PBXSourcesBuildPhase section */

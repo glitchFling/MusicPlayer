@@ -2,6 +2,7 @@
 import SwiftUI
 
 struct PlayerView: View {
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject var player: MusicPlayer
     @ObservedObject var session: SessionModel
     @ObservedObject var accents: ArtworkAccentStore
@@ -38,7 +39,11 @@ struct PlayerView: View {
     private var isPlaying: Bool { player.playbackState == .playing }
     private var accent: Color { accents.color }
     private var controlGradient: LinearGradient {
-        LinearGradient(colors: [Color(red: 0.05, green: 0.10, blue: 0.25), Color(red: 0.25, green: 0.10, blue: 0.38), Color(red: 0.06, green: 0.55, blue: 0.68)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        LinearGradient(
+            colors: [accents.palette.average.opacity(0.44), accents.palette.average.opacity(0.25)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
     }
 
     var body: some View {
@@ -47,21 +52,23 @@ struct PlayerView: View {
                 primary: accent,
                 secondary: Color(red: 0.52, green: 0.36, blue: 0.77)
             )
-            ScrollView {
-                VStack(spacing: 22) {
-                    artworkAndDetails
-                    primaryTransport
-                    progressView
-                    secondaryControls
-                    soundControls
+            VStack(spacing: 0) {
+                playerHeader
+                ScrollView {
+                    VStack(spacing: 22) {
+                        artworkAndDetails
+                        primaryTransport
+                        progressView
+                        secondaryControls
+                        soundControls
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 12)
+                    .padding(.bottom, 32)
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 18)
-                .padding(.bottom, 32)
             }
         }
-        .navigationTitle("MP3 Player")
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .onChange(of: speed) { player.setSpeed($0) }
         .onChange(of: reverbAmount) { player.setReverb(amount: $0) }
         .sheet(isPresented: $showingPresets) { presetsSheet }
@@ -99,6 +106,30 @@ struct PlayerView: View {
             }
         }
 #endif
+    }
+
+    private var playerHeader: some View {
+        HStack {
+            Button {
+                dismiss()
+            } label: {
+                Label("Library", systemImage: "chevron.left")
+                    .font(.system(.subheadline, design: .monospaced, weight: .semibold))
+                    .foregroundStyle(Color.deckBone)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(Color.deckCharcoal.opacity(0.82), in: Capsule())
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(accent.opacity(0.56), lineWidth: 1)
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back to library")
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 6)
     }
 
     private var artworkAndDetails: some View {
@@ -165,17 +196,31 @@ struct PlayerView: View {
                 .disabled(session.songs.isEmpty)
             }
             HStack(spacing: 10) {
-                Button("PRESETS") { showingPresets = true }
-                    .buttonStyle(DeckButtonStyle())
-                Button("SAVE PRESET") { presetName = ""; showingSavePreset = true }
-                    .buttonStyle(DeckButtonStyle())
+                Button {
+                    showingPresets = true
+                } label: {
+                    PresetButtonLabel("Presets", symbol: "slider.horizontal.3")
+                }
+                Button {
+                    presetName = ""
+                    showingSavePreset = true
+                } label: {
+                    PresetButtonLabel("Save Preset", symbol: "slider.horizontal.3", showsPlus: true)
+                }
+                Button {
+                    showingSuperPresets = true
+                } label: {
+                    PresetButtonLabel("Super Presets", symbol: "square.stack.3d.up")
+                }
+                Button {
+                    superPresetName = ""
+                    showingSaveSuperPreset = true
+                } label: {
+                    PresetButtonLabel("Save Super Preset", symbol: "square.stack.3d.up", showsPlus: true)
+                }
+                Spacer(minLength: 0)
             }
-            HStack(spacing: 10) {
-                Button("SUPER PRESETS") { showingSuperPresets = true }
-                    .buttonStyle(DeckButtonStyle())
-                Button("SAVE SUPER PRESET") { superPresetName = ""; showingSaveSuperPreset = true }
-                    .buttonStyle(DeckButtonStyle())
-            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -288,6 +333,42 @@ struct PlayerView: View {
     }
 }
 
+private struct PresetButtonLabel: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let showsPlus: Bool
+
+    init(_ title: LocalizedStringKey, symbol: String, showsPlus: Bool = false) {
+        self.title = title
+        self.symbol = symbol
+        self.showsPlus = showsPlus
+    }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 19, weight: .medium))
+            .foregroundStyle(Color.deckBone)
+            .frame(width: 44, height: 44)
+            .background(Color.deckGraphite, in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(Color.deckHairline, lineWidth: 1)
+            }
+            .overlay(alignment: .topTrailing) {
+                if showsPlus {
+                    Image(systemName: "plus")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(Color.deckCharcoal)
+                        .frame(width: 14, height: 14)
+                        .background(Color.deckBrass, in: Circle())
+                        .overlay { Circle().strokeBorder(Color.deckGraphite, lineWidth: 1) }
+                        .padding(3)
+                }
+            }
+            .contentShape(Rectangle())
+            .accessibilityLabel(Text(title))
+    }
+}
+
 struct GradientIconButtonStyle: ButtonStyle {
     let gradient: LinearGradient
     func makeBody(configuration: Configuration) -> some View {
@@ -301,6 +382,7 @@ struct GradientIconButtonStyle: ButtonStyle {
             .foregroundColor(.white)
             .frame(width: 64, height: 64)
             .background(gradient)
+            .background(Color.deckCharcoal)
             .clipShape(Circle())
             .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
             .scaleEffect(scale)

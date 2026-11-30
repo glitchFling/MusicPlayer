@@ -2,7 +2,7 @@ import Foundation
 
 import Foundation
 
-public struct Song: Identifiable, Codable, Equatable {
+public struct Song: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public let title: String
     public let artist: String?

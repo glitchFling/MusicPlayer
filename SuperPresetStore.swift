@@ -3,7 +3,7 @@ import Foundation
 
 // MARK: - Data model
 
-struct SuperPresetSong: Codable, Identifiable, Equatable {
+struct SuperPresetSong: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     let title: String
     let artist: String?
@@ -12,7 +12,7 @@ struct SuperPresetSong: Codable, Identifiable, Equatable {
     let fileExtension: String
 }
 
-struct SuperPreset: Identifiable, Codable, Equatable {
+struct SuperPreset: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     let name: String
     let speed: Float
@@ -114,8 +114,7 @@ final class SuperPresetStore: ObservableObject {
 
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let data = try PropertyListEncoder().encode(preset)
-        let filename = sanitizedName + ".sprst"
-        try data.write(to: directory.appendingPathComponent(filename), options: .atomic)
+        try data.write(to: fileURL(for: preset), options: .atomic)
         reload()
     }
 
@@ -206,9 +205,12 @@ final class SuperPresetStore: ObservableObject {
     // MARK: - Helpers
 
     func delete(_ preset: SuperPreset) throws {
-        let filename = Self.sanitized(preset.name) + ".sprst"
-        try? fileManager.removeItem(at: directory.appendingPathComponent(filename))
+        try? fileManager.removeItem(at: fileURL(for: preset))
         reload()
+    }
+
+    func fileURL(for preset: SuperPreset) -> URL {
+        directory.appendingPathComponent(Self.sanitized(preset.name) + ".sprst")
     }
 
     func presetsDirectoryURL() -> URL { directory }
