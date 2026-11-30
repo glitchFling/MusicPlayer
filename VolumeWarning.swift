@@ -54,6 +54,7 @@ final class VolumeWarningService: ObservableObject {
     /// Scanning progress state.
     @Published private(set) var isScanning: Bool = false
     private var pendingSessionScan = false
+    private var manualFlags: [UUID: Bool] = [:]
     @Published private(set) var scanProgress: Double = 0.0
     @Published private(set) var currentScanningTitle: String = ""
 
@@ -152,7 +153,7 @@ final class VolumeWarningService: ObservableObject {
         guard let peak = Self.analyzePeakDB(for: song.fileURL) else { return nil }
         DispatchQueue.main.async {
             self.peakDBBySongID[song.id] = peak
-            if peak >= self.thresholdDB {
+            if self.manualFlags[song.id] ?? (peak >= self.thresholdDB) {
                 self.loudSongIDs.insert(song.id)
             } else {
                 self.loudSongIDs.remove(song.id)
@@ -191,7 +192,7 @@ final class VolumeWarningService: ObservableObject {
         await MainActor.run {
             for (id, peak) in measured {
                 self.peakDBBySongID[id] = peak
-                if peak >= self.thresholdDB {
+                if self.manualFlags[id] ?? (peak >= self.thresholdDB) {
                     self.loudSongIDs.insert(id)
                 } else {
                     self.loudSongIDs.remove(id)
@@ -228,7 +229,7 @@ final class VolumeWarningService: ObservableObject {
     func reevaluateAllCachedSongs() {
         var updated = loudSongIDs
         for (id, peak) in peakDBBySongID {
-            if peak >= thresholdDB {
+            if manualFlags[id] ?? (peak >= thresholdDB) {
                 updated.insert(id)
             } else {
                 updated.remove(id)
@@ -241,11 +242,13 @@ final class VolumeWarningService: ObservableObject {
     // MARK: - Manual Marking
 
     func markAsLoud(_ songID: UUID) {
+        manualFlags[songID] = true
         loudSongIDs.insert(songID)
         savePersistedData()
     }
 
     func markAsQuiet(_ songID: UUID) {
+        manualFlags[songID] = false
         loudSongIDs.remove(songID)
         savePersistedData()
     }
@@ -262,6 +265,20 @@ final class VolumeWarningService: ObservableObject {
         loudSongIDs.contains(songID)
     }
 
+    func hasManualFlag(_ songID: UUID) -> Bool {
+        manualFlags[songID] != nil
+    }
+
+    func useAutomaticFlag(for songID: UUID) {
+        manualFlags.removeValue(forKey: songID)
+        if let peak = peakDBBySongID[songID], peak >= thresholdDB {
+            loudSongIDs.insert(songID)
+        } else {
+            loudSongIDs.remove(songID)
+        }
+        savePersistedData()
+    }
+
     func shouldSkip(_ songID: UUID) -> Bool {
         isEnabled && autoSkip && isLoud(songID)
     }
@@ -273,6 +290,8 @@ final class VolumeWarningService: ObservableObject {
     // MARK: - Persistence
 
     private func savePersistedData() {
+        let overrides = Dictionary(uniqueKeysWithValues: manualFlags.map { ($0.key.uuidString, $0.value) })
+        UserDefaults.standard.set(overrides, forKey: "volumewarning_manual_flags")
         let idStrings = loudSongIDs.map { $0.uuidString }
         UserDefaults.standard.set(idStrings, forKey: loudSongIDsKey)
 
@@ -284,6 +303,11 @@ final class VolumeWarningService: ObservableObject {
     }
 
     private func loadPersistedData() {
+        if let overrides = UserDefaults.standard.dictionary(forKey: "volumewarning_manual_flags") as? [String: Bool] {
+            for (id, isLoud) in overrides {
+                if let id = UUID(uuidString: id) { manualFlags[id] = isLoud }
+            }
+        }
         if let idStrings = UserDefaults.standard.stringArray(forKey: loudSongIDsKey) {
             self.loudSongIDs = Set(idStrings.compactMap { UUID(uuidString: $0) })
         }
@@ -744,6 +768,15 @@ struct SongLoudnessSheet: View {
                         )
                     }
                     .buttonStyle(DeckButtonStyle(accent: true))
+
+                    if service.hasManualFlag(song.id) {
+                        Button {
+                            service.useAutomaticFlag(for: song.id)
+                        } label: {
+                            Label("USE AUTOMATIC FLAG", systemImage: "waveform")
+                        }
+                        .buttonStyle(DeckButtonStyle())
+                    }
 
                     Spacer()
                 }
