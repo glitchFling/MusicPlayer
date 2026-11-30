@@ -19,7 +19,9 @@ final class VolumeWarningService: ObservableObject {
             UserDefaults.standard.set(isEnabled, forKey: "volumewarning_enabled")
             if isEnabled {
                 reevaluateAllCachedSongs()
-                scanCurrentSessionIfNeeded()
+                Task { @MainActor in
+                    scanCurrentSessionIfNeeded()
+                }
             }
         }
     }
@@ -197,7 +199,9 @@ final class VolumeWarningService: ObservableObject {
     }
 
     /// Scans session songs in the background if they haven't been metered yet.
+    @MainActor
     func scanCurrentSessionIfNeeded() {
+        guard isEnabled else { return }
         let songs = SessionModel.shared.songs
         let unscanned = songs.filter { self.peakDBBySongID[$0.id] == nil }
         guard !unscanned.isEmpty else { return }
