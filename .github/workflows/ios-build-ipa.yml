@@ -77,9 +77,7 @@ jobs:
           files: MusicPlayer.ipa
           generate_release_notes: true
 
-  # Separate job: verify every lib framework also compiles for the iOS Simulator.
-  # This catches simulator-only compile issues without needing a local Mac,
-  # and is the closest free proxy to "does it run".
+  # Run the portable queue tests and type-check the app against the simulator SDK.
   simulator-build:
     runs-on: macos-15
     env:
@@ -89,6 +87,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Run portable session tests
+        run: swift test --package-path PortableCore
 
       - name: Syntax-check all app Swift sources for iOS Simulator
         run: |
@@ -100,3 +101,10 @@ jobs:
             -swift-version 5 \
             *.swift PortableCore/Sources/PortableCore/*.swift
           echo "All app sources type-check for simulator."
+
+      - name: Type-check the optional add-on configuration
+        run: |
+          xcrun -sdk iphonesimulator swiftc -typecheck \
+            -target arm64-apple-ios17.0-simulator \
+            -swift-version 5 -D MUSICPLAYER_ADDONS \
+            *.swift PortableCore/Sources/PortableCore/*.swift
