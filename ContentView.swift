@@ -36,6 +36,7 @@ struct ContentView: View {
     @State private var isSelecting = false
     @State private var selectedSongIDs: Set<UUID> = []
     @State private var shareItem: SharePayload?
+    @State private var shareDirectory: URL?
     @State private var isExporting = false
     @State private var speed: Float = 1
 
@@ -174,9 +175,8 @@ struct ContentView: View {
             }
         }
 
-        .sheet(item: $shareItem) { payload in
+        .sheet(item: $shareItem, onDismiss: cleanUpShare) { payload in
             ShareSheet(items: [payload.url]) {
-                try? FileManager.default.removeItem(at: payload.url)
                 shareItem = nil
             }
         }
@@ -279,26 +279,39 @@ struct ContentView: View {
         }
     }
 
+    private func cleanUpShare() {
+        guard let folder = shareDirectory else { return }
+        shareDirectory = nil
+        try? FileManager.default.removeItem(at: folder)
+    }
+
     private func exportSongs(_ songs: [Song], archiveName: String?) {
+        guard !isExporting, shareDirectory == nil else { return }
         guard !songs.isEmpty else { library.lastError = .exportFailed; return }
         isExporting = true
         Task.detached(priority: .userInitiated) {
+            let manager = FileManager.default
+            let folder = manager.temporaryDirectory.appendingPathComponent("MusicPlayerShare-\(UUID().uuidString)", isDirectory: true)
             do {
+                try manager.createDirectory(at: folder, withIntermediateDirectories: false)
                 let url: URL
                 if let archiveName {
-                    url = try SongLibrary.exportArchive(for: songs, named: archiveName)
+                    url = try SongLibrary.exportArchive(for: songs, named: archiveName, in: folder)
                 } else {
                     let source = songs[0]
-                    let destination = FileManager.default.temporaryDirectory.appendingPathComponent(source.title).appendingPathExtension(source.fileURL.pathExtension)
-                    try? FileManager.default.removeItem(at: destination)
-                    try FileManager.default.copyItem(at: source.fileURL, to: destination)
+                    let name = folder.appendingPathComponent(SongLibrary.sanitizedName(source.title))
+                    let ext = source.fileURL.pathExtension
+                    let destination = ext.isEmpty ? name : name.appendingPathExtension(ext)
+                    try manager.copyItem(at: source.fileURL, to: destination)
                     url = destination
                 }
                 await MainActor.run {
                     isExporting = false
+                    shareDirectory = folder
                     shareItem = SharePayload(url: url)
                 }
             } catch {
+                try? manager.removeItem(at: folder)
                 await MainActor.run {
                     isExporting = false
                     library.lastError = .exportFailed

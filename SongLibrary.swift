@@ -99,10 +99,10 @@ public final class SongLibrary: ObservableObject {
         }
     }
 
-    nonisolated public static func exportArchive(for songs: [Song], named name: String) throws -> URL {
+    nonisolated public static func exportArchive(for songs: [Song], named name: String, in directory: URL? = nil) throws -> URL {
         let fileManager = FileManager.default
         let staging = fileManager.temporaryDirectory.appendingPathComponent("SongExport-\(UUID().uuidString)", isDirectory: true)
-        let archiveURL = fileManager.temporaryDirectory.appendingPathComponent(name)
+        let archiveURL = (directory ?? fileManager.temporaryDirectory).appendingPathComponent(sanitizedName(name))
         defer { try? fileManager.removeItem(at: staging) }
         do {
             try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -139,11 +139,11 @@ public final class SongLibrary: ObservableObject {
         }
     }
 
-    private nonisolated static func sanitizedName(_ name: String) -> String {
-        let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|")
+    nonisolated static func sanitizedName(_ name: String) -> String {
+        let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
         let cleaned = name.components(separatedBy: invalid).joined(separator: "-")
         let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "Untitled" : trimmed
+        return trimmed.isEmpty || trimmed == "." || trimmed == ".." ? "Untitled" : trimmed
     }
 
     func restoreBackupSongs(_ snapshots: [SuperPresetSong]) throws -> [Song] {
