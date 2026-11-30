@@ -1,6 +1,23 @@
 import XCTest
 
 final class MusicPlayerSmokeTests: XCTestCase {
+    func testClearAllStaysEmptyAfterRelaunch() {
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Smoke Test Audio"].waitForExistence(timeout: 10))
+
+        app.buttons["Clear All"].tap()
+        let confirmation = app.alerts["Clear All Songs?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Clear All"].tap()
+        XCTAssertTrue(app.staticTexts["No tapes in the session yet."].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["No tapes in the session yet."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Smoke Test Audio"].exists)
+    }
+
     func testPlaylistCanBeCreatedAndFoundAfterRelaunch() {
         let app = XCUIApplication()
         let playlistName = "Smoke \(UUID().uuidString.prefix(8))"
