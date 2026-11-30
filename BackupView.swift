@@ -15,12 +15,14 @@ private enum BackupError: LocalizedError {
     case invalidBackup
     case unsupportedVersion
     case duplicatePresetDestination
+    case unreadableSong(String)
 
     var errorDescription: String? {
         switch self {
         case .invalidBackup: return "Choose a valid MusicPlayer .vxmusic backup."
         case .unsupportedVersion: return "This backup version is unsupported. Check for a MusicPlayer update."
         case .duplicatePresetDestination: return "This backup contains presets that would save to the same filename."
+        case .unreadableSong(let title): return "The audio for “\(title)” could not be read. No backup was created."
         }
     }
 }
@@ -45,13 +47,19 @@ private struct MusicPlayerBackup: Codable, Sendable {
         self.superPresets = superPresets
         if let songs {
             var snapshots: [SuperPresetSong] = []
+            snapshots.reserveCapacity(songs.count)
             for (index, song) in songs.enumerated() {
+                guard let audio = try? Data(contentsOf: song.fileURL, options: .mappedIfSafe),
+                      !audio.isEmpty else {
+                    throw BackupError.unreadableSong(song.title)
+                }
+                let artwork = song.artworkURL.flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }
                 snapshots.append(SuperPresetSong(
                     id: song.id,
                     title: song.title,
                     artist: song.artist,
-                    audioData: try Data(contentsOf: song.fileURL, options: .mappedIfSafe),
-                    artworkData: try song.artworkURL.map { try Data(contentsOf: $0) },
+                    audioData: audio,
+                    artworkData: artwork,
                     fileExtension: song.fileURL.pathExtension
                 ))
                 await onSongRead(index + 1)
@@ -339,20 +347,23 @@ struct BackupView: View {
     }
 
     private func export(_ scope: BackupScope) async {
+        guard loadingTitle == nil else { return }
         loadingTitle = "Backing Up…"
         let presets = scope == .superPresets ? nil : PresetStore.shared.presets
         let superPresets = scope == .presets ? nil : SuperPresetStore.shared.presets
         let songs = scope == .all ? SessionModel.shared.songs : nil
         let songCount = songs?.count ?? 0
         progress = songCount > 0 ? 0 : nil
-        let totalSteps = Double(songCount + 1)
-
         do {
             let data = try await Task.detached(priority: .userInitiated) {
                 let backup = try await MusicPlayerBackup(
                     scope: scope, presets: presets, superPresets: superPresets, songs: songs
                 ) { completed in
-                    await MainActor.run { self.progress = Double(completed) / totalSteps }
+                    await MainActor.run { self.progress = Double(completed) / Double(max(1, songCount)) }
+                }
+                await MainActor.run {
+                    self.loadingTitle = "Preparing Backup File…"
+                    self.progress = nil
                 }
                 return try backup.encoded()
             }.value
@@ -366,6 +377,7 @@ struct BackupView: View {
     }
 
     private func readBackup(_ result: Result<URL, Error>) async {
+        guard loadingTitle == nil else { return }
         do {
             let url = try result.get()
             loadingTitle = "Reading Backup…"
@@ -381,7 +393,7 @@ struct BackupView: View {
     }
 
     private func restore() async {
-        guard let backup = pendingImport else { return }
+        guard loadingTitle == nil, let backup = pendingImport else { return }
         pendingImport = nil
         loadingTitle = "Restoring Backup…"
         do {
