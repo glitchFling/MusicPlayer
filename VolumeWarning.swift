@@ -53,6 +53,7 @@ final class VolumeWarningService: ObservableObject {
 
     /// Scanning progress state.
     @Published private(set) var isScanning: Bool = false
+    private var pendingSessionScan = false
     @Published private(set) var scanProgress: Double = 0.0
     @Published private(set) var currentScanningTitle: String = ""
 
@@ -165,10 +166,13 @@ final class VolumeWarningService: ObservableObject {
     func scanSongs(_ songs: [Song]) async {
         guard !songs.isEmpty else { return }
 
-        await MainActor.run {
+        let started = await MainActor.run {
+            guard !self.isScanning else { return false }
             self.isScanning = true
             self.scanProgress = 0.0
+            return true
         }
+        guard started else { return }
 
         let total = Double(songs.count)
         var measured: [(UUID, Float)] = []
@@ -197,6 +201,10 @@ final class VolumeWarningService: ObservableObject {
             self.scanProgress = 1.0
             self.currentScanningTitle = ""
             self.savePersistedData()
+            if self.pendingSessionScan {
+                self.pendingSessionScan = false
+                self.scanCurrentSessionIfNeeded()
+            }
         }
     }
 
@@ -204,6 +212,10 @@ final class VolumeWarningService: ObservableObject {
     @MainActor
     func scanCurrentSessionIfNeeded() {
         guard isEnabled else { return }
+        if isScanning {
+            pendingSessionScan = true
+            return
+        }
         let songs = SessionModel.shared.songs
         let unscanned = songs.filter { self.peakDBBySongID[$0.id] == nil }
         guard !unscanned.isEmpty else { return }
