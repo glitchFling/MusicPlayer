@@ -118,6 +118,7 @@ struct ContentView: View {
                             Label("PLAYLISTS", systemImage: "music.note.list")
                         }
                         .buttonStyle(DeckButtonStyle())
+                        .accessibilityIdentifier("open-playlists")
                         Button { showingImporter = true } label: {
                             Label("IMPORT MUSIC", systemImage: "tray.and.arrow.up.fill")
                         }

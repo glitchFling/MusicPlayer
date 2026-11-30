@@ -124,8 +124,8 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: Build and launch MusicPlayer on an iPhone simulator
-        timeout-minutes: 8
+      - name: Launch MusicPlayer and test playlist persistence on an iPhone simulator
+        timeout-minutes: 12
         run: |
           bash Scripts/generate-ios-project.sh
           output="$RUNNER_TEMP/musicplayer-simulator"
@@ -152,3 +152,8 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" "$app"
           xcrun simctl launch --terminate-running-process "$device" "$bundle_id"
+          xcodebuild -project MusicPlayer.xcodeproj -scheme MusicPlayer \
+            -configuration Debug -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=$device" \
+            -derivedDataPath "$output" -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO test

@@ -109,6 +109,7 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
   AA000049 = {isa = PBXBuildFile; fileRef = BB000049; };
   AA000050 = {isa = PBXBuildFile; fileRef = BB000050; };
   AA000051 = {isa = PBXBuildFile; fileRef = BB000051; };
+  AA000052 = {isa = PBXBuildFile; fileRef = BB000052; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -140,6 +141,8 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
   CC000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MusicPlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
   BB000050 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupView.swift; sourceTree = "<group>"; };
   BB000051 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistView.swift; sourceTree = "<group>"; };
+  BB000052 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/iOSSmoke/MusicPlayerSmokeTests.swift; sourceTree = "<group>"; };
+  CC000002 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = MusicPlayerSmokeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -166,7 +169,7 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
 /* Begin PBXGroup section */
   EE000001 = {
     isa = PBXGroup;
-    children = (EE000002, EE000003);
+    children = (EE000002, EE000003, BB000052);
     sourceTree = "<group>";
   };
   EE000002 = {
@@ -178,7 +181,7 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
   };
   EE000003 = {
     isa = PBXGroup;
-    children = (CC000001);
+    children = (CC000001, CC000002);
     name = Products;
     sourceTree = "<group>";
   };
@@ -196,7 +199,31 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
     productReference = CC000001;
     productType = "com.apple.product-type.application";
   };
+  FF000004 = {
+    isa = PBXNativeTarget;
+    buildConfigurationList = FF000030;
+    buildPhases = (FF000005);
+    buildRules = ();
+    dependencies = (FF000006);
+    name = MusicPlayerSmokeTests;
+    productName = MusicPlayerSmokeTests;
+    productReference = CC000002;
+    productType = "com.apple.product-type.bundle.ui-testing";
+  };
 /* End PBXNativeTarget section */
+
+  FF000006 = {
+    isa = PBXTargetDependency;
+    target = FF000001;
+    targetProxy = FF000007;
+  };
+  FF000007 = {
+    isa = PBXContainerItemProxy;
+    containerPortal = FF000000;
+    proxyType = 1;
+    remoteGlobalIDString = FF000001;
+    remoteInfo = MusicPlayer;
+  };
 
 /* Begin PBXProject section */
   FF000000 = {
@@ -204,7 +231,7 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
     attributes = {
       LastSwiftUpdateCheck = 1540;
       LastUpgradeCheck = 1540;
-      TargetAttributes = { FF000001 = { CreatedOnToolsVersion = 15.4; }; };
+      TargetAttributes = { FF000001 = { CreatedOnToolsVersion = 15.4; }; FF000004 = { TestTargetID = FF000001; }; };
     };
     buildConfigurationList = FF000020;
     compatibilityVersion = "Xcode 14.0";
@@ -215,7 +242,7 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
     productRefGroup = EE000003;
     projectDirPath = "";
     projectRoot = "";
-    targets = (FF000001);
+    targets = (FF000001, FF000004);
   };
 /* End PBXProject section */
 
@@ -233,6 +260,12 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
     isa = PBXSourcesBuildPhase;
     buildActionMask = 2147483647;
     files = (AA000001, AA000002, AA000003, AA000006, AA000007, AA000009, AA000010, AA000011, AA000012, AA000013, AA000014, AA000015, AA000019, AA000040, AA000041, AA000042, AA000043, AA000044, AA000045, AA000046, AA000047, AA000048, AA000049, AA000050, AA000051);
+    runOnlyForDeploymentPostprocessing = 0;
+  };
+  FF000005 = {
+    isa = PBXSourcesBuildPhase;
+    buildActionMask = 2147483647;
+    files = (AA000052);
     runOnlyForDeploymentPostprocessing = 0;
   };
 /* End PBXSourcesBuildPhase section */
@@ -314,6 +347,19 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
     };
     name = Release;
   };
+  FF000031 = {
+    isa = XCBuildConfiguration;
+    buildSettings = {
+      GENERATE_INFOPLIST_FILE = YES;
+      IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+      PRODUCT_BUNDLE_IDENTIFIER = "com.example.MusicPlayer.SmokeTests";
+      PRODUCT_NAME = "$(TARGET_NAME)";
+      SWIFT_VERSION = 5.0;
+      TARGETED_DEVICE_FAMILY = "1,2";
+      TEST_TARGET_NAME = MusicPlayer;
+    };
+    name = Debug;
+  };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -328,6 +374,12 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
     buildConfigurations = (FF000021, FF000022);
     defaultConfigurationIsVisible = 0;
     defaultConfigurationName = Release;
+  };
+  FF000030 = {
+    isa = XCConfigurationList;
+    buildConfigurations = (FF000031);
+    defaultConfigurationIsVisible = 0;
+    defaultConfigurationName = Debug;
   };
 /* End XCConfigurationList section */
 
@@ -358,7 +410,17 @@ cat > "MusicPlayer.xcodeproj/xcshareddata/xcschemes/MusicPlayer.xcscheme" << 'SC
         ReferencedContainer="container:MusicPlayer.xcodeproj"/>
     </BuildableProductRunnable>
   </LaunchAction>
-  <TestAction buildConfiguration="Debug"/>
+  <TestAction buildConfiguration="Debug"
+    selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB"
+    selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB">
+    <Testables>
+      <TestableReference skipped="NO">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="FF000004"
+          BuildableName="MusicPlayerSmokeTests.xctest" BlueprintName="MusicPlayerSmokeTests"
+          ReferencedContainer="container:MusicPlayer.xcodeproj"/>
+      </TestableReference>
+    </Testables>
+  </TestAction>
   <ProfileAction buildConfiguration="Release"/>
   <AnalyzeAction buildConfiguration="Debug"/>
 </Scheme>
