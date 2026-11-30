@@ -91,7 +91,13 @@ final class SuperPresetStore: ObservableObject {
 
     func save(name: String, speed: Float, reverb: Float, currentSong: Song?, currentTime: TimeInterval, sessionSongs: [Song]) throws {
         let sanitizedName = Self.sanitized(name)
-        guard !sanitizedName.isEmpty else { throw SuperPresetError.saveFailed("Preset name is empty.") }
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw SuperPresetError.saveFailed("Preset name is empty.")
+        }
+        let destination = directory.appendingPathComponent(sanitizedName + ".sprst")
+        guard !fileManager.fileExists(atPath: destination.path) else {
+            throw SuperPresetError.saveFailed("A Super Preset already uses that filename. Choose a different name.")
+        }
 
         var snapshotSongs: [SuperPresetSong] = []
         snapshotSongs.reserveCapacity(sessionSongs.count)
@@ -126,7 +132,7 @@ final class SuperPresetStore: ObservableObject {
 
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let data = try PropertyListEncoder().encode(preset)
-        try data.write(to: fileURL(for: preset), options: .atomic)
+        try data.write(to: destination, options: .atomic)
         reload()
     }
 
@@ -207,7 +213,7 @@ final class SuperPresetStore: ObservableObject {
     // MARK: - Helpers
 
     func delete(_ preset: SuperPreset) throws {
-        try? fileManager.removeItem(at: fileURL(for: preset))
+        try fileManager.removeItem(at: fileURL(for: preset))
         reload()
     }
 

@@ -6,6 +6,7 @@ struct PlayerView: View {
     @ObservedObject var player: MusicPlayer
     @ObservedObject var session: SessionModel
     @ObservedObject var accents: ArtworkAccentStore
+    @ObservedObject private var superPresetStore = SuperPresetStore.shared
     @Binding var playbackMode: PlaybackMode
     @Binding var speed: Float
     @Binding var reverbAmount: Float
@@ -78,7 +79,9 @@ struct PlayerView: View {
             Button("CANCEL", role: .cancel) {}
         }
         .alert("Overwrite preset?", isPresented: Binding(get: { overwritePreset != nil }, set: { if !$0 { overwritePreset = nil } })) {
-            Button("OVERWRITE", role: .destructive) { if let preset = overwritePreset { writePreset(preset) } }
+            Button("OVERWRITE", role: .destructive) {
+                if let preset = overwritePreset { writePreset(preset, replacingExisting: true) }
+            }
             Button("CANCEL", role: .cancel) { overwritePreset = nil }
         } message: { Text("A preset with this name already exists.") }
         .alert("Preset unavailable", isPresented: Binding(get: { presetError != nil }, set: { if !$0 { presetError = nil } })) {
@@ -241,8 +244,26 @@ struct PlayerView: View {
         }
     }
 
-    private func savePreset() { let name = presetName.trimmingCharacters(in: .whitespacesAndNewlines); guard !name.isEmpty else { return }; let preset = PresetStore.Preset(name: name, speed: speed, reverb: reverbAmount); if PresetStore.shared.presets.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) { overwritePreset = preset } else { writePreset(preset) } }
-    private func writePreset(_ preset: PresetStore.Preset) { do { try PresetStore.shared.save(preset); showingPresets = true; overwritePreset = nil } catch { presetError = error.localizedDescription } }
+    private func savePreset() {
+        let name = presetName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let preset = PresetStore.Preset(name: name, speed: speed, reverb: reverbAmount)
+        if PresetStore.shared.contains(preset) {
+            overwritePreset = preset
+        } else {
+            writePreset(preset)
+        }
+    }
+
+    private func writePreset(_ preset: PresetStore.Preset, replacingExisting: Bool = false) {
+        do {
+            try PresetStore.shared.save(preset, replacingExisting: replacingExisting)
+            showingPresets = true
+            overwritePreset = nil
+        } catch {
+            presetError = error.localizedDescription
+        }
+    }
     private func apply(_ preset: PresetStore.Preset) { speed = preset.speed; reverbAmount = preset.reverb; showingPresets = false }
     private func formatTime(_ time: TimeInterval) -> String { guard time.isFinite else { return "0:00" }; let total = max(0, Int(time.rounded(.down))); return "\(total / 60):\(String(format: "%02d", total % 60))" }
 
@@ -284,7 +305,7 @@ struct PlayerView: View {
         NavigationStack {
             ZStack {
                 Color.deckCharcoal.ignoresSafeArea()
-                if SuperPresetStore.shared.presets.isEmpty {
+                if superPresetStore.presets.isEmpty {
                     VStack(spacing: 12) {
                         Text("No super presets saved yet.")
                             .font(.system(.headline, design: .serif))
@@ -292,7 +313,7 @@ struct PlayerView: View {
                     }
                 } else {
                     List {
-                        ForEach(SuperPresetStore.shared.presets) { preset in
+                        ForEach(superPresetStore.presets) { preset in
                             Button { applySuperPreset(preset) } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 4) {
@@ -312,7 +333,12 @@ struct PlayerView: View {
                             .listRowBackground(Color.deckGraphite)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button(role: .destructive) {
-                                    try? SuperPresetStore.shared.delete(preset)
+                                    do {
+                                        try superPresetStore.delete(preset)
+                                    } catch {
+                                        superPresetErrorMessage = error.localizedDescription
+                                        showingSuperPresetError = true
+                                    }
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
@@ -328,7 +354,12 @@ struct PlayerView: View {
                     Button("DONE") { showingSuperPresets = false }
                 }
             }
-            .task { SuperPresetStore.shared.reload() }
+            .task { superPresetStore.reload() }
+            .alert("Could not delete Super Preset", isPresented: $showingSuperPresetError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(superPresetErrorMessage)
+            }
         }
     }
 }

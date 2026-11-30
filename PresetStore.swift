@@ -52,14 +52,21 @@ final class PresetStore: ObservableObject {
 
     enum PresetError: LocalizedError {
         case invalidFile
+        case filenameInUse
         var errorDescription: String? {
             switch self {
             case .invalidFile: return "That file is not a valid MusicPlayer .prst preset."
+            case .filenameInUse: return "A preset already uses that filename."
             }
         }
     }
 
-    func save(_ preset: Preset) throws {
+    func contains(_ preset: Preset) -> Bool {
+        fileManager.fileExists(atPath: fileURL(for: preset).path)
+    }
+
+    func save(_ preset: Preset, replacingExisting: Bool = false) throws {
+        guard replacingExisting || !contains(preset) else { throw PresetError.filenameInUse }
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let data = try PropertyListEncoder().encode(preset)
         try data.write(to: fileURL(for: preset), options: .atomic)
