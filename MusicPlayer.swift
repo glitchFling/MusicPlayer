@@ -90,10 +90,11 @@ final class MusicPlayer: ObservableObject {
         }
     }
 
-    func load(_ song: Song) {
+    @discardableResult
+    func load(_ song: Song) -> Bool {
 #if MUSICPLAYER_ADDONS
         let warning = VolumeWarningService.shared
-        guard !warning.shouldSkip(song.id) else { return }
+        guard !warning.shouldSkip(song.id) else { return false }
 #endif
         do {
             let file = try AVAudioFile(forReading: song.fileURL)
@@ -101,7 +102,7 @@ final class MusicPlayer: ObservableObject {
                 try startEngineIfNeeded()
             } catch {
                 lastError = .engineUnavailable
-                return
+                return false
             }
 #if MUSICPLAYER_ADDONS
             Task { @MainActor in
@@ -138,8 +139,10 @@ final class MusicPlayer: ObservableObject {
             playbackState = .playing
             startProgressUpdates()
             lastError = nil
+            return true
         } catch {
             lastError = .unableToLoad
+            return false
         }
     }
 

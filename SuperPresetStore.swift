@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import Foundation
 
@@ -10,6 +11,14 @@ struct SuperPresetSong: Codable, Identifiable, Equatable, Sendable {
     let audioData: Data
     let artworkData: Data?
     let fileExtension: String
+}
+
+extension SuperPresetSong {
+    var hasSafeFileExtension: Bool {
+        fileExtension.utf8.allSatisfy { byte in
+            (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
+        }
+    }
 }
 
 struct SuperPreset: Identifiable, Codable, Equatable, Sendable {
@@ -88,7 +97,10 @@ final class SuperPresetStore: ObservableObject {
         snapshotSongs.reserveCapacity(sessionSongs.count)
 
         for song in sessionSongs {
-            guard let audioData = try? Data(contentsOf: song.fileURL) else { continue }
+            guard let audioData = try? Data(contentsOf: song.fileURL, options: .mappedIfSafe),
+                  !audioData.isEmpty else {
+                throw SuperPresetError.saveFailed("The audio for “\(song.title)” could not be read.")
+            }
             let artworkData: Data? = song.artworkURL.flatMap { try? Data(contentsOf: $0) }
             let ext = song.fileURL.pathExtension
             snapshotSongs.append(SuperPresetSong(
@@ -120,35 +132,26 @@ final class SuperPresetStore: ObservableObject {
 
     // MARK: - Applying
 
-    /// Extracts a Super Preset's songs into the Library directory and returns the restored Song objects
-    /// with the original IDs preserved. Does NOT modify the session.
-    func extractSongs(from preset: SuperPreset) throws -> [Song] {
-        try fileManager.createDirectory(at: libraryDirectory, withIntermediateDirectories: true)
-        var restored: [Song] = []
-        restored.reserveCapacity(preset.songs.count)
-
-        for ss in preset.songs {
-            let fileURL = libraryDirectory.appendingPathComponent("\(ss.id.uuidString).\(ss.fileExtension)")
-            try? fileManager.removeItem(at: fileURL)
-            try ss.audioData.write(to: fileURL, options: .atomic)
-
-            var artworkURL: URL?
-            if let data = ss.artworkData {
-                artworkURL = libraryDirectory.appendingPathComponent("\(ss.id.uuidString).jpg")
-                try? fileManager.removeItem(at: artworkURL!)
-                try data.write(to: artworkURL!, options: .atomic)
-            }
-
-            restored.append(Song(
-                id: ss.id,
-                title: ss.title,
-                artist: ss.artist,
-                fileURL: fileURL,
-                artworkURL: artworkURL,
-                dateAdded: .now
-            ))
+    private func extractSongs(from preset: SuperPreset, into folder: URL) throws -> [Song] {
+        guard Set(preset.songs.map(\.id)).count == preset.songs.count,
+              preset.songs.allSatisfy({ $0.hasSafeFileExtension && !$0.audioData.isEmpty }) else {
+            throw SuperPresetError.invalidFile
         }
-        return restored
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        return try preset.songs.map { song in
+            let baseURL = folder.appendingPathComponent(song.id.uuidString)
+            let audioURL = song.fileExtension.isEmpty ? baseURL : baseURL.appendingPathExtension(song.fileExtension)
+            try song.audioData.write(to: audioURL, options: .atomic)
+            _ = try AVAudioFile(forReading: audioURL)
+
+            let artworkURL = try song.artworkData.map { data in
+                let url = baseURL.appendingPathExtension("artwork.jpg")
+                try data.write(to: url, options: .atomic)
+                return url
+            }
+            return Song(id: song.id, title: song.title, artist: song.artist,
+                        fileURL: audioURL, artworkURL: artworkURL)
+        }
     }
 
     /// Applies a Super Preset: replaces the session songs, loads the current song at position,
@@ -163,32 +166,31 @@ final class SuperPresetStore: ObservableObject {
     ) throws -> (songs: [Song], currentSongID: UUID?) {
         guard !preset.songs.isEmpty else { throw SuperPresetError.applyFailed("No songs in this super preset.") }
 
-        // 1. Snapshot current session for rollback
-        let rollbackSongs = session.songs
-
-        // 2. Extract songs
+        let folder = libraryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        var applied = false
+        defer { if !applied { try? fileManager.removeItem(at: folder) } }
         let restoredSongs: [Song]
         do {
-            restoredSongs = try extractSongs(from: preset)
+            restoredSongs = try extractSongs(from: preset, into: folder)
         } catch {
             throw SuperPresetError.applyFailed("Could not restore song files: \(error.localizedDescription)")
         }
 
-        // 3. Apply to session
+        guard let first = restoredSongs.first else {
+            throw SuperPresetError.applyFailed("No songs could be restored.")
+        }
+        let savedTrack = restoredSongs.first { $0.id == preset.currentSongID }
+        guard player.load(savedTrack ?? first) else {
+            throw SuperPresetError.applyFailed("The restored track could not start playback.")
+        }
+
+        applied = true
         session.replaceAll(with: restoredSongs)
         speed = min(max(preset.speed, 0.5), 2)
         reverb = min(max(preset.reverb, 0), 100)
 
-        // 4. Load current song if it exists in restored songs
-        if let targetID = preset.currentSongID,
-           let targetSong = restoredSongs.first(where: { $0.id == targetID }) {
-            player.load(targetSong)
-            // Seek to saved position (must happen after load completes)
-            if preset.currentTime > 0 {
-                player.seek(to: min(preset.currentTime, player.duration))
-            }
-        } else if let first = restoredSongs.first {
-            player.load(first)
+        if savedTrack != nil, preset.currentTime > 0 {
+            player.seek(to: min(preset.currentTime, player.duration))
         }
 
         return (restoredSongs, preset.currentSongID)
