@@ -66,8 +66,15 @@ public final class SongLibrary: ObservableObject {
             let artworkURL = cacheArtwork(artworkData ?? nil, id: id)
 
             let song = Song(id: id, title: pickedURL.deletingPathExtension().lastPathComponent, artist: artist ?? nil, fileURL: destination, artworkURL: artworkURL)
-            songs.insert(song, at: 0)
-            persist()
+            let updated = [song] + songs
+            do {
+                try writeManifest(updated)
+            } catch {
+                try? fileManager.removeItem(at: destination)
+                if let artworkURL { try? fileManager.removeItem(at: artworkURL) }
+                throw error
+            }
+            songs = updated
             return song
         } catch {
             lastError = .importFailed
@@ -141,8 +148,12 @@ public final class SongLibrary: ObservableObject {
         if songs.count != stored.count { persist() }
     }
 
+    private func writeManifest(_ songs: [Song]) throws {
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(songs).write(to: manifestURL, options: .atomic)
+    }
+
     private func persist() {
-        try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(songs) { try? data.write(to: manifestURL, options: .atomic) }
+        try? writeManifest(songs)
     }
 }

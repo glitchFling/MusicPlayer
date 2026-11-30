@@ -49,11 +49,11 @@ public final class SongLibrary: ObservableObject {
     }
 
     @discardableResult
-    func importLocalSong(from url: URL) async -> Song? {
-        await importSong(from: url, requiresSecurityScope: false)
+    func importLocalSong(from url: URL, title: String? = nil) async -> Song? {
+        await importSong(from: url, requiresSecurityScope: false, title: title)
     }
 
-    private func importSong(from pickedURL: URL, requiresSecurityScope: Bool) async -> Song? {
+    private func importSong(from pickedURL: URL, requiresSecurityScope: Bool, title: String? = nil) async -> Song? {
         let hasAccess = pickedURL.startAccessingSecurityScopedResource()
         defer { if hasAccess { pickedURL.stopAccessingSecurityScopedResource() } }
         guard hasAccess || !requiresSecurityScope else { lastError = .accessDenied; return nil }
@@ -70,7 +70,7 @@ public final class SongLibrary: ObservableObject {
             let artist = try? await artistItem?.load(.stringValue)
             let artworkItem = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtwork).first
             let artworkData = try? await artworkItem?.load(.dataValue)
-            let title = pickedURL.deletingPathExtension().lastPathComponent
+            let title = title ?? pickedURL.deletingPathExtension().lastPathComponent
             if let existing = songs.first(where: {
                 $0.title == title && fileManager.contentsEqual(atPath: $0.fileURL.path, andPath: pickedURL.path)
             }) {
@@ -83,8 +83,15 @@ public final class SongLibrary: ObservableObject {
             let artworkURL = cacheArtwork(artworkData ?? nil, id: id)
 
             let song = Song(id: id, title: title, artist: artist ?? nil, fileURL: destination, artworkURL: artworkURL)
-            songs.insert(song, at: 0)
-            persist()
+            let updated = [song] + songs
+            do {
+                try writeManifest(updated)
+            } catch {
+                try? fileManager.removeItem(at: destination)
+                if let artworkURL { try? fileManager.removeItem(at: artworkURL) }
+                throw error
+            }
+            songs = updated
             return song
         } catch {
             lastError = .importFailed
@@ -181,7 +188,7 @@ public final class SongLibrary: ObservableObject {
             if !newSongs.isEmpty {
                 let newIDs = Set(newSongs.map(\.id))
                 let updated = newSongs + songs.filter { !newIDs.contains($0.id) }
-                try JSONEncoder().encode(updated).write(to: manifestURL, options: .atomic)
+                try writeManifest(updated)
                 songs = updated
             }
             return restored
@@ -210,8 +217,12 @@ public final class SongLibrary: ObservableObject {
         if songs.count != stored.count { persist() }
     }
 
+    private func writeManifest(_ songs: [Song]) throws {
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(songs).write(to: manifestURL, options: .atomic)
+    }
+
     private func persist() {
-        try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(songs) { try? data.write(to: manifestURL, options: .atomic) }
+        try? writeManifest(songs)
     }
 }
