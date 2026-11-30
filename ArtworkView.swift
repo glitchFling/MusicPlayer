@@ -1,16 +1,39 @@
+import ImageIO
 import SwiftUI
 import UIKit
 
 struct ArtworkView: View {
+    @Environment(\.displayScale) private var displayScale
+    @State private var loadedArtwork: (request: ThumbnailRequest, image: UIImage)?
+
     let url: URL?
     let size: CGFloat
     var glow: ArtworkGlowStyle = .idleThumbnail
     var tint: Color = .deckBrass
 
+    private struct ThumbnailRequest: Equatable, Sendable {
+        let url: URL
+        let pixelSize: Int
+
+        var cacheKey: NSString { "\(pixelSize):\(url.absoluteString)" as NSString }
+    }
+
+    @MainActor
+    private static let thumbnails: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 16 * 1024 * 1024
+        return cache
+    }()
+
+    private var request: ThumbnailRequest? {
+        guard let url else { return nil }
+        return ThumbnailRequest(url: url, pixelSize: max(1, Int((size * displayScale).rounded(.up))))
+    }
+
     var body: some View {
         Group {
-            if let url, let image = UIImage(contentsOfFile: url.path) {
-                Image(uiImage: image).resizable().scaledToFill()
+            if let loadedArtwork, loadedArtwork.request == request {
+                Image(uiImage: loadedArtwork.image).resizable().scaledToFill()
             } else {
                 Image(systemName: "music.note").font(.system(size: size * 0.32)).foregroundColor(.deckBrass)
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.deckGraphite)
@@ -19,6 +42,33 @@ struct ArtworkView: View {
         .frame(width: size, height: size)
         .modifier(ArtworkGlow(tint: tint, style: glow))
         .accessibilityHidden(true)
+        .task(id: request) { await loadThumbnail() }
+    }
+
+    @MainActor
+    private func loadThumbnail() async {
+        guard let request else {
+            loadedArtwork = nil
+            return
+        }
+        if let cached = Self.thumbnails.object(forKey: request.cacheKey) {
+            loadedArtwork = (request, cached)
+            return
+        }
+        let decoded = await Task.detached(priority: .utility) {
+            guard let source = CGImageSourceCreateWithURL(request.url as CFURL, nil) else { return nil as CGImage? }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: request.pixelSize
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }.value
+        guard !Task.isCancelled, let decoded else { return }
+        let image = UIImage(cgImage: decoded)
+        Self.thumbnails.setObject(image, forKey: request.cacheKey, cost: decoded.bytesPerRow * decoded.height)
+        loadedArtwork = (request, image)
     }
 }
 

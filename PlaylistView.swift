@@ -27,12 +27,13 @@ private enum PlaylistFiles {
         .appendingPathComponent("Playlists", isDirectory: true)
     }
 
-    static func load() throws -> [PlaylistRecord] {
+    static func load() throws -> (records: [PlaylistRecord], unreadableCount: Int) {
         let folder = try directory()
         let manager = FileManager.default
-        guard manager.fileExists(atPath: folder.path) else { return [] }
-        let files = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        return files.filter { $0.pathExtension.lowercased() == "plx" }
+        guard manager.fileExists(atPath: folder.path) else { return ([], 0) }
+        let files = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+            .filter { $0.pathExtension.lowercased() == "plx" }
+        let records = files
             .compactMap { url in
                 guard let data = try? Data(contentsOf: url),
                       let record = try? PropertyListDecoder().decode(PlaylistRecord.self, from: data),
@@ -40,6 +41,7 @@ private enum PlaylistFiles {
                 return record
             }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return (records, files.count - records.count)
     }
 
     static func save(_ record: PlaylistRecord) throws {
@@ -87,13 +89,21 @@ private enum PlaylistError: LocalizedError {
 }
 
 struct PlaylistsView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var playlists: [PlaylistRecord] = []
+    @State private var unreadableCount = 0
     @State private var showingCreate = false
     @State private var showingError = false
     @State private var errorMessage = ""
 
     var body: some View {
         List {
+            if unreadableCount > 0 {
+                Label("\(unreadableCount) playlist files couldn’t be read.", systemImage: "exclamationmark.triangle")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.deckBrass)
+                    .listRowBackground(Color.deckGraphite)
+            }
             ForEach(playlists) { playlist in
                 HStack(spacing: 12) {
                     PlaylistIconView(icon: playlist.icon)
@@ -111,7 +121,7 @@ struct PlaylistsView: View {
         .background(Color.deckCharcoal.ignoresSafeArea())
         .foregroundStyle(Color.deckBone)
         .overlay {
-            if playlists.isEmpty {
+            if playlists.isEmpty && unreadableCount == 0 {
                 ContentUnavailableView("No Playlists", systemImage: "music.note.list", description: Text("Tap + to create a playlist."))
             }
         }
@@ -137,6 +147,9 @@ struct PlaylistsView: View {
             CreatePlaylistView()
         }
         .task { reload() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { reload() }
+        }
         .alert("Playlists", isPresented: $showingError) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -146,7 +159,9 @@ struct PlaylistsView: View {
 
     private func reload() {
         do {
-            playlists = try PlaylistFiles.load()
+            let loaded = try PlaylistFiles.load()
+            playlists = loaded.records
+            unreadableCount = loaded.unreadableCount
         } catch {
             errorMessage = error.localizedDescription
             showingError = true

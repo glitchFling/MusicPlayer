@@ -537,7 +537,7 @@ struct ContentView: View {
     }
 
     private var libraryList: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        LazyVStack(alignment: .leading, spacing: 10) {
             HStack {
 #if MUSICPLAYER_ADDONS
                 if virtualListEnabled && virtualList.hasPlaylists {
