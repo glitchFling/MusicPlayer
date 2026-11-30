@@ -24,7 +24,6 @@ public final class FocusOnMeService: ObservableObject {
                 // Restore normal playback category
                 try session.setCategory(.playback, mode: .default, options: [.duckOthers])
             }
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
         } catch {
             // Silently fail — session will use previous category
         }
