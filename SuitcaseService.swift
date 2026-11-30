@@ -39,7 +39,18 @@ public struct SuitcaseService {
 
     /// Extract audio files from a ZIP archive and return extracted file URLs.
     public static func extractAudio(from zipURL: URL) throws -> [URL] {
-        let data = try Data(contentsOf: zipURL)
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Suitcase-\(UUID().uuidString)", isDirectory: true)
+        do {
+            return try extractAudio(from: zipURL, into: folder)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
+    }
+
+    static func extractAudio(from zipURL: URL, into folder: URL) throws -> [URL] {
+        let data = try Data(contentsOf: zipURL, options: .mappedIfSafe)
         let entries = try parseCentralDirectory(data)
         guard !entries.isEmpty else { throw SuitcaseError.invalidArchive }
 
@@ -50,20 +61,17 @@ public struct SuitcaseService {
 
         guard !audioEntries.isEmpty else { throw SuitcaseError.noAudioFiles }
 
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Suitcase-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-
-        var extracted: [URL] = []
-        for entry in audioEntries {
-            guard let entryData = try? extractEntry(entry, from: data) else { continue }
+        let manager = FileManager.default
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        return try audioEntries.enumerated().map { index, entry in
+            let entryData = try extractEntry(entry, from: data)
+            let entryFolder = folder.appendingPathComponent(String(index), isDirectory: true)
             let safeName = sanitized(entry.fileName)
-            let targetURL = tempDir.appendingPathComponent(safeName)
-            try FileManager.default.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let targetURL = entryFolder.appendingPathComponent(safeName)
+            try manager.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try entryData.write(to: targetURL, options: .atomic)
-            extracted.append(targetURL)
+            return targetURL
         }
-        return extracted
     }
 
     // MARK: - ZIP Parsing

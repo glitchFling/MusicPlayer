@@ -143,6 +143,7 @@ struct ContentView: View {
                 isImportingAudio = !urls.isEmpty
                 Task {
                     for url in urls {
+                        defer { importCompleted += 1 }
 #if MUSICPLAYER_ADDONS
                         if url.pathExtension.lowercased() == "zip" {
                             await importZIP(url)
@@ -152,7 +153,6 @@ struct ContentView: View {
                         if let song = await library.importSong(from: url) {
                             session.addToSession(song)
                         }
-                        importCompleted += 1
                     }
                     await MainActor.run {
                         isImportingAudio = false
@@ -168,10 +168,20 @@ struct ContentView: View {
         } .disabled(isImportingAudio)
         .overlay {
             if isImportingAudio {
-                ZStack { Color.deckCharcoal.opacity(0.82).ignoresSafeArea(); ProgressView().tint(.deckBrass).scaleEffect(1.35) }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Importing audio")
+                ZStack {
+                    Color.deckCharcoal.opacity(0.82).ignoresSafeArea()
+                    ProgressView(value: Double(importCompleted), total: Double(max(1, importTotal))) {
+                        Text("Importing audio…")
+                    } currentValueLabel: {
+                        Text("\(importCompleted) of \(importTotal) selected files")
+                            .monospacedDigit()
+                    }
+                    .tint(.deckBrass)
+                    .foregroundStyle(Color.deckBone)
+                    .padding(20)
+                    .frame(maxWidth: 300)
                     .accessibilityAddTraits(.updatesFrequently)
+                }
             }
         }
 
@@ -493,14 +503,18 @@ struct ContentView: View {
         do {
             let hasAccess = zipURL.startAccessingSecurityScopedResource()
             defer { if hasAccess { zipURL.stopAccessingSecurityScopedResource() } }
-            let extracted = try SuitcaseService.extractAudio(from: zipURL)
+            let folder = FileManager.default.temporaryDirectory
+                .appendingPathComponent("Suitcase-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let extracted = try await Task.detached(priority: .userInitiated) {
+                try SuitcaseService.extractAudio(from: zipURL, into: folder)
+            }.value
             for extractedURL in extracted {
                 if let song = await library.importLocalSong(from: extractedURL) {
                     await MainActor.run { session.addToSession(song) }
                 }
             }
             await MainActor.run {
-                importCompleted += extracted.count
                 if VolumeWarningService.shared.isEnabled {
                     VolumeWarningService.shared.scanCurrentSessionIfNeeded()
                 }
