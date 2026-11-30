@@ -105,6 +105,7 @@ final class VolumeWarningService: ObservableObject {
 
     static func digitalPeakLabel(_ storedValue: Float) -> String {
         guard storedValue.isFinite else { return "Unavailable" }
+        if storedValue <= 0 { return "≤ −100 dBFS" }
         return String(format: "%.0f dBFS", storedValue - 100)
     }
 
@@ -267,6 +268,14 @@ final class VolumeWarningService: ObservableObject {
 
     func hasManualFlag(_ songID: UUID) -> Bool {
         manualFlags[songID] != nil
+    }
+
+    func flagStatus(for songID: UUID) -> String {
+        if let manuallyFlagged = manualFlags[songID] {
+            return manuallyFlagged ? "MANUALLY FLAGGED" : "MANUALLY CLEARED"
+        }
+        if isLoud(songID) { return "FLAGGED" }
+        return peakDBBySongID[songID] == nil ? "UNMEASURED" : "BELOW THRESHOLD"
     }
 
     func useAutomaticFlag(for songID: UUID) {
@@ -630,6 +639,7 @@ struct VolumeWarningView: View {
     private func songMeterRow(_ song: Song) -> some View {
         let isFlagged = service.isLoud(song.id)
         let peak = service.peakDB(for: song.id)
+        let hasStatus = peak != nil || service.hasManualFlag(song.id)
 
         return HStack(spacing: 12) {
             ArtworkView(url: song.artworkURL, size: 36)
@@ -666,14 +676,14 @@ struct VolumeWarningView: View {
                 service.toggleLoud(song.id)
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: isFlagged ? "exclamationmark.triangle.fill" : "checkmark.shield")
-                    Text(isFlagged ? "FLAGGED" : "CLEAR")
+                    Image(systemName: isFlagged ? "exclamationmark.triangle.fill" : hasStatus ? "checkmark.circle" : "waveform")
+                    Text(service.flagStatus(for: song.id))
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
                 .background(isFlagged ? Color.red.opacity(0.2) : Color.deckHairline.opacity(0.4))
-                .foregroundColor(isFlagged ? .red : .green.opacity(0.8))
+                .foregroundColor(isFlagged ? .red : hasStatus ? .green.opacity(0.8) : .deckBone.opacity(0.65))
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -749,7 +759,7 @@ struct SongLoudnessSheet: View {
                             Spacer()
                             HStack(spacing: 4) {
                                 Image(systemName: service.isLoud(song.id) ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                                Text(service.isLoud(song.id) ? "FLAGGED" : "BELOW THRESHOLD")
+                                Text(service.flagStatus(for: song.id))
                                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                             }
                             .foregroundColor(service.isLoud(song.id) ? .red : .green)
