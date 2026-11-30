@@ -82,11 +82,16 @@ public final class SongLibrary: ObservableObject {
         }
     }
 
-    nonisolated public static func exportArchive(for songs: [Song], named name: String) throws -> URL {
+    nonisolated public static func exportArchive(for songs: [Song], named name: String, in directory: URL? = nil) throws -> URL {
         let fileManager = FileManager.default
         let staging = fileManager.temporaryDirectory.appendingPathComponent("SongExport-\(UUID().uuidString)", isDirectory: true)
-        let archiveURL = fileManager.temporaryDirectory.appendingPathComponent(name)
-        defer { try? fileManager.removeItem(at: staging) }
+        let archiveURL = (directory ?? fileManager.temporaryDirectory).appendingPathComponent(sanitizedName(name))
+        let archiveStaging = archiveURL.deletingLastPathComponent()
+            .appendingPathComponent("SongArchive-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? fileManager.removeItem(at: staging)
+            try? fileManager.removeItem(at: archiveStaging)
+        }
         do {
             try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
             var usedNames = Set<String>()
@@ -95,29 +100,30 @@ public final class SongLibrary: ObservableObject {
                 let ext = song.fileURL.pathExtension
                 var candidate = ext.isEmpty ? base : "\(base).\(ext)"
                 var suffix = 2
-                while usedNames.contains(candidate) {
+                while usedNames.contains(candidate.precomposedStringWithCanonicalMapping.lowercased()) {
                     candidate = ext.isEmpty ? "\(base)-\(suffix)" : "\(base)-\(suffix).\(ext)"
                     suffix += 1
                 }
-                usedNames.insert(candidate)
+                usedNames.insert(candidate.precomposedStringWithCanonicalMapping.lowercased())
                 try fileManager.copyItem(at: song.fileURL, to: staging.appendingPathComponent(candidate))
             }
+            try fileManager.createDirectory(at: archiveStaging, withIntermediateDirectories: false)
+            let stagedArchive = archiveStaging.appendingPathComponent(archiveURL.lastPathComponent)
             var coordinatorError: NSError?
             var copyResult: Result<Void, Error>?
             NSFileCoordinator().coordinate(readingItemAt: staging, options: .forUploading, error: &coordinatorError) { url in
-                copyResult = Result {
-                    if fileManager.fileExists(atPath: archiveURL.path) {
-                        try fileManager.removeItem(at: archiveURL)
-                    }
-                    try fileManager.copyItem(at: url, to: archiveURL)
-                }
+                copyResult = Result { try fileManager.copyItem(at: url, to: stagedArchive) }
             }
             if let coordinatorError { throw coordinatorError }
             guard let copyResult else { throw LibraryError.exportFailed }
             try copyResult.get()
+            if fileManager.fileExists(atPath: archiveURL.path) {
+                _ = try fileManager.replaceItemAt(archiveURL, withItemAt: stagedArchive)
+            } else {
+                try fileManager.moveItem(at: stagedArchive, to: archiveURL)
+            }
             return archiveURL
         } catch {
-            try? fileManager.removeItem(at: archiveURL)
             throw LibraryError.exportFailed
         }
     }
@@ -126,7 +132,7 @@ public final class SongLibrary: ObservableObject {
         let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|")
         let cleaned = name.components(separatedBy: invalid).joined(separator: "-")
         let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "Untitled" : trimmed
+        return trimmed.isEmpty || trimmed == "." || trimmed == ".." ? "Untitled" : trimmed
     }
 
     public func remove(_ song: Song) {
