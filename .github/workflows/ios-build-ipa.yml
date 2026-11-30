@@ -123,3 +123,32 @@ jobs:
             )
             echo "::endgroup::"
           done
+
+      - name: Build and launch MusicPlayer on an iPhone simulator
+        timeout-minutes: 8
+        run: |
+          bash Scripts/generate-ios-project.sh
+          output="$RUNNER_TEMP/musicplayer-simulator"
+          xcodebuild -project MusicPlayer.xcodeproj -scheme MusicPlayer \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$output" CODE_SIGNING_ALLOWED=NO build
+
+          device="$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          def version(runtime):
+              return tuple(map(int, runtime.split(".iOS-")[-1].split("-")))
+          for runtime in sorted((r for r in runtimes if ".iOS-" in r), key=version, reverse=True):
+              phones = [d for d in runtimes[runtime] if d["isAvailable"] and d["name"].startswith("iPhone")]
+              if phones:
+                  print(next((d for d in phones if d["state"] == "Booted"), phones[0])["udid"])
+                  break
+          else:
+              sys.exit("No available iPhone simulator")
+          ')"
+          app="$output/Build/Products/Debug-iphonesimulator/MusicPlayer.app"
+          bundle_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          xcrun simctl launch --terminate-running-process "$device" "$bundle_id"
