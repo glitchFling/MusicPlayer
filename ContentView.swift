@@ -254,14 +254,14 @@ struct ContentView: View {
             }
         } message: {
             if let song = loudSongToConfirm {
-                let peakText = VolumeWarningService.shared.peakDB(for: song.id).map { " (Peak: \(Int($0)) dB)" } ?? ""
-                Text("'\(song.title)' violates the decibel meter threshold\(peakText). To protect your hearing, volume will be limited to 25%.")
+                let peakText = VolumeWarningService.shared.peakDB(for: song.id).map { " (Peak: \(VolumeWarningService.digitalPeakLabel($0)))" } ?? ""
+                Text("'\(song.title)' is flagged by VolumeWarning\(peakText). Playback gain will be set to 25%.")
             }
         }
         .alert("Track Auto-Skipped", isPresented: $showingAutoSkipAlert) {
             Button("OK") {}
         } message: {
-            Text("'\(autoSkippedSongTitle)' exceeds the \(Int(VolumeWarningService.shared.thresholdDB)) dB limit and was skipped because Auto-Skip is enabled.")
+            Text("'\(autoSkippedSongTitle)' was flagged by VolumeWarning and skipped because Auto-Skip is enabled.")
         }
 #endif
         .alert("Playback note", isPresented: errorPresented) {

@@ -6,9 +6,7 @@ import SwiftUI
 
 // MARK: - VolumeWarning Service
 
-/// Continuous sample-accurate decibel meter and audio protection service.
-/// Scans every sample frame of a song. If ANY sample/nanosecond violates the
-/// configured decibel threshold, the entire song is flagged as loud.
+/// Scans every decoded sample and flags tracks that meet a digital peak threshold.
 final class VolumeWarningService: ObservableObject {
     static let shared = VolumeWarningService()
 
@@ -87,7 +85,7 @@ final class VolumeWarningService: ObservableObject {
         if savedThreshold > 0 {
             self.thresholdDB = Float(savedThreshold)
         } else {
-            self.thresholdDB = 85.0 // Recommended safe decibel threshold
+            self.thresholdDB = 85.0 // Stored offset represents −15 dBFS.
         }
 
         loadPersistedData()
@@ -95,13 +93,17 @@ final class VolumeWarningService: ObservableObject {
 
     // MARK: - Decibel Math
 
-    /// Converts normalized linear amplitude [0.0 ... 1.0+] to Sound Pressure Level (SPL) dB.
-    /// Full digital scale (1.0 peak) corresponds to 100 dB SPL.
-    /// Silence (0.0) corresponds to 0 dB SPL.
+    /// Stores dBFS with a 100-point offset for compatibility with saved peaks and thresholds.
+    /// Silence and values below −100 dBFS use the stored floor of zero.
     static func amplitudeToDecibels(_ amplitude: Float) -> Float {
         guard amplitude > 0.00001 else { return 0.0 }
         let dbFS = 20.0 * log10(max(amplitude, 0.00001))
         return max(0.0, 100.0 + dbFS)
+    }
+
+    static func digitalPeakLabel(_ storedValue: Float) -> String {
+        guard storedValue.isFinite else { return "Unavailable" }
+        return String(format: "%.0f dBFS", storedValue - 100)
     }
 
     // MARK: - Sample-Accurate Waveform Scanning
@@ -358,7 +360,7 @@ struct VolumeWarningView: View {
                     .foregroundColor(service.isEnabled ? .deckBrass : .deckBone.opacity(0.5))
                     .clipShape(Capsule())
             }
-            Text("Continuous full-waveform decibel metering. If any nanosecond of a song exceeds the decibel threshold, the entire song is flagged as loud.")
+            Text("Scans the audio file for sample peaks in dBFS, a digital scale relative to full scale. This meter does not measure sound pressure at your ears.")
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundColor(.deckBone.opacity(0.65))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -401,7 +403,7 @@ struct VolumeWarningView: View {
                     .tracking(2)
                     .foregroundColor(.deckBrass)
                 Spacer()
-                Text("\(Int(service.thresholdDB)) dB")
+                Text("\(VolumeWarningService.digitalPeakLabel(service.thresholdDB))")
                     .font(.system(.title2, design: .monospaced))
                     .bold()
                     .foregroundColor(thresholdColor(service.thresholdDB))
@@ -438,20 +440,20 @@ struct VolumeWarningView: View {
                 .frame(height: 20)
 
                 HStack {
-                    Text("10 dB (Quiet)").font(.system(size: 9, design: .monospaced)).foregroundColor(.green.opacity(0.8))
+                    Text("−90 dBFS").font(.system(size: 9, design: .monospaced)).foregroundColor(.green.opacity(0.8))
                     Spacer()
-                    Text("70 dB").font(.system(size: 9, design: .monospaced)).foregroundColor(.yellow.opacity(0.8))
+                    Text("−30 dBFS").font(.system(size: 9, design: .monospaced)).foregroundColor(.yellow.opacity(0.8))
                     Spacer()
-                    Text("85 dB (Loud)").font(.system(size: 9, design: .monospaced)).foregroundColor(.orange.opacity(0.8))
+                    Text("−15 dBFS").font(.system(size: 9, design: .monospaced)).foregroundColor(.orange.opacity(0.8))
                     Spacer()
-                    Text("140 dB (Extreme)").font(.system(size: 9, design: .monospaced)).foregroundColor(.red.opacity(0.8))
+                    Text("+40 dBFS").font(.system(size: 9, design: .monospaced)).foregroundColor(.red.opacity(0.8))
                 }
             }
 
             Slider(value: $service.thresholdDB, in: 10...140, step: 1)
                 .tint(thresholdColor(service.thresholdDB))
 
-            Text("Any track whose waveform peaks at or above \(Int(service.thresholdDB)) dB at ANY nanosecond is automatically flagged.")
+            Text("Any track whose waveform peaks at or above \(VolumeWarningService.digitalPeakLabel(service.thresholdDB)) in any decoded sample is automatically flagged.")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(.deckBone.opacity(0.55))
         }
@@ -493,7 +495,7 @@ struct VolumeWarningView: View {
 
             Toggle(isOn: $service.autoVolumeLimit) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Auto-volume protection (25%)")
+                    Text("Reduce playback gain (25%)")
                         .font(.system(.body, design: .serif))
                         .foregroundColor(.deckBone)
                     Text("Reduces volume to 25% if you confirm playing a flagged song.")
@@ -604,7 +606,7 @@ struct VolumeWarningView: View {
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     if let p = peak {
-                        Text("\(Int(p)) dB")
+                        Text(VolumeWarningService.digitalPeakLabel(p))
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                             .foregroundColor(p >= service.thresholdDB ? .red : .green)
                     } else {
@@ -629,7 +631,7 @@ struct VolumeWarningView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: isFlagged ? "exclamationmark.triangle.fill" : "checkmark.shield")
-                    Text(isFlagged ? "LOUD" : "SAFE")
+                    Text(isFlagged ? "FLAGGED" : "CLEAR")
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                 }
                 .padding(.horizontal, 8)
@@ -676,12 +678,12 @@ struct SongLoudnessSheet: View {
                     // Peak details
                     VStack(spacing: 12) {
                         HStack {
-                            Text("Measured Peak Loudness:")
+                            Text("Measured Digital Peak:")
                                 .font(.system(size: 12, design: .monospaced))
                                 .foregroundColor(.deckBone.opacity(0.7))
                             Spacer()
                             if let peak = service.peakDB(for: song.id) {
-                                Text("\(Int(peak)) dB")
+                                Text(VolumeWarningService.digitalPeakLabel(peak))
                                     .font(.system(.title2, design: .monospaced))
                                     .bold()
                                     .foregroundColor(peak >= service.thresholdDB ? .red : .green)
@@ -697,7 +699,7 @@ struct SongLoudnessSheet: View {
                                 .font(.system(size: 12, design: .monospaced))
                                 .foregroundColor(.deckBone.opacity(0.7))
                             Spacer()
-                            Text("\(Int(service.thresholdDB)) dB")
+                            Text("\(VolumeWarningService.digitalPeakLabel(service.thresholdDB))")
                                 .font(.system(.body, design: .monospaced))
                                 .foregroundColor(.deckBrass)
                         }
@@ -711,7 +713,7 @@ struct SongLoudnessSheet: View {
                             Spacer()
                             HStack(spacing: 4) {
                                 Image(systemName: service.isLoud(song.id) ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                                Text(service.isLoud(song.id) ? "FLAGGED AS LOUD" : "WITHIN SAFE LIMITS")
+                                Text(service.isLoud(song.id) ? "FLAGGED" : "BELOW THRESHOLD")
                                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                             }
                             .foregroundColor(service.isLoud(song.id) ? .red : .green)
