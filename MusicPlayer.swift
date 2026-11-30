@@ -104,7 +104,9 @@ final class MusicPlayer: ObservableObject {
                 return
             }
 #if MUSICPLAYER_ADDONS
-            AspaltVision.shared.analyzeAndLog(song: song)
+            Task { @MainActor in
+                AspaltVision.shared.analyzeAndLog(song: song)
+            }
             if warning.isEnabled {
                 if warning.isLoud(song.id) && warning.autoVolumeLimit {
                     setVolume(VolumeWarningService.autoVolumeFactor)
