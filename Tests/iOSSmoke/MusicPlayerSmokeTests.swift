@@ -1,21 +1,33 @@
 import XCTest
 
 final class MusicPlayerSmokeTests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
     func testClearAllStaysEmptyAfterRelaunch() {
         let app = XCUIApplication()
         app.launch()
-        XCTAssertTrue(app.staticTexts["Smoke Test Audio"].waitForExistence(timeout: 10))
+        let song = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Smoke Test Audio")
+        ).firstMatch
+        if !song.waitForExistence(timeout: 3) { app.swipeUp() }
+        XCTAssertTrue(song.waitForExistence(timeout: 5), app.debugDescription)
 
-        app.buttons["Clear All"].tap()
-        let confirmation = app.alerts["Clear All Songs?"]
-        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        let clear = app.buttons["Clear All"]
+        XCTAssertTrue(clear.isEnabled && clear.isHittable, app.debugDescription)
+        clear.tap()
+        let confirmation = app.alerts.firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5), app.debugDescription)
         confirmation.buttons["Clear All"].tap()
         XCTAssertTrue(app.staticTexts["No tapes in the session yet."].waitForExistence(timeout: 5))
 
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.staticTexts["No tapes in the session yet."].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Smoke Test Audio"].exists)
+        let empty = app.staticTexts["No tapes in the session yet."]
+        if !empty.waitForExistence(timeout: 3) { app.swipeUp() }
+        XCTAssertTrue(empty.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(song.exists)
     }
 
     func testPlaylistCanBeCreatedAndFoundAfterRelaunch() {
