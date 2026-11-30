@@ -15,7 +15,7 @@ jobs:
   build:
     permissions:
       contents: write
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env:
       CODE_SIGNING_ALLOWED: NO
       CODE_SIGNING_REQUIRED: NO
@@ -79,7 +79,7 @@ jobs:
 
   # Run the portable queue tests and type-check the app against the simulator SDK.
   simulator-build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env:
       CODE_SIGNING_ALLOWED: NO
       CODE_SIGNING_REQUIRED: NO
@@ -97,7 +97,7 @@ jobs:
           # the iOS Simulator SDK. Catches syntax/type errors without a project.
           mkdir -p /tmp/simcheck
           xcrun -sdk iphonesimulator swiftc -typecheck \
-            -target arm64-apple-ios17.0-simulator \
+            -target "$(uname -m)-apple-ios17.0-simulator" \
             -swift-version 5 \
             *.swift PortableCore/Sources/PortableCore/*.swift
           echo "All app sources type-check for simulator."
@@ -105,7 +105,7 @@ jobs:
       - name: Type-check the optional add-on configuration
         run: |
           xcrun -sdk iphonesimulator swiftc -typecheck \
-            -target arm64-apple-ios17.0-simulator \
+            -target "$(uname -m)-apple-ios17.0-simulator" \
             -swift-version 5 -D MUSICPLAYER_ADDONS \
             *.swift PortableCore/Sources/PortableCore/*.swift
 
