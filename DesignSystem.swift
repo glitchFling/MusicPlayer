@@ -64,9 +64,23 @@ enum ArtworkAccent {
         guard let image = UIImage(contentsOfFile: url.path), let cgImage = image.cgImage else { return nil }
         let size = 48
         var pixels = [UInt8](repeating: 0, count: size * size * 4)
-        guard let context = CGContext(data: &pixels, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.interpolationQuality = .high
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        let rendered = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress,
+                width: size,
+                height: size,
+                bitsPerComponent: 8,
+                bytesPerRow: size * 4,
+                space: colorSpace,
+                bitmapInfo: bitmapInfo
+            ) else { return false }
+            context.interpolationQuality = .high
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+            return true
+        }
+        guard rendered else { return nil }
 
         var candidates: [(score: Double, red: Double, green: Double, blue: Double)] = []
         var totalRed = 0.0
@@ -145,7 +159,9 @@ final class ArtworkAccentStore: ObservableObject {
             let colors = ArtworkAccent.colors(for: artworkURL)
             await MainActor.run {
                 let resolved = artworkPalette(from: colors)
-                self.cache[artworkURL] = resolved
+                if colors != nil {
+                    self.cache[artworkURL] = resolved
+                }
                 guard self.generation == currentGeneration else { return }
                 self.palette = resolved
             }
