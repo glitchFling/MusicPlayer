@@ -83,6 +83,8 @@ private struct MusicPlayerBackup: Codable, Sendable {
               (backup.presets != nil) == (backup.scope != .superPresets),
               (backup.superPresets != nil) == (backup.scope != .presets),
               (backup.session != nil) == (backup.scope == .all),
+              (backup.presets ?? []).allSatisfy(\.hasFinitePlaybackSettings),
+              (backup.superPresets ?? []).allSatisfy(\.hasFinitePlaybackSettings),
               (backup.session ?? []).allSatisfy({ $0.hasSafeFileExtension && !$0.audioData.isEmpty }),
               Set((backup.session ?? []).map(\.id)).count == (backup.session?.count ?? 0),
               (backup.superPresets ?? []).allSatisfy({ $0.songs.allSatisfy(\.hasSafeFileExtension) }) else {

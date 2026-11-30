@@ -8,6 +8,7 @@ final class PresetStore: ObservableObject {
         let speed: Float
         let reverb: Float
         var id: String { name }
+        var hasFinitePlaybackSettings: Bool { speed.isFinite && reverb.isFinite }
     }
 
     static let shared = PresetStore()
@@ -41,13 +42,19 @@ final class PresetStore: ObservableObject {
 
     func reload() {
         guard let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { presets = []; return }
-        presets = files.filter { $0.pathExtension == "prst" }.compactMap { try? Data(contentsOf: $0) }.compactMap { try? PropertyListDecoder().decode(Preset.self, from: $0) }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        presets = files.filter { $0.pathExtension == "prst" }
+            .compactMap { try? Data(contentsOf: $0) }
+            .compactMap { try? PropertyListDecoder().decode(Preset.self, from: $0) }
+            .filter(\.hasFinitePlaybackSettings)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     func loadExternalPreset(from url: URL) throws -> Preset {
         guard url.pathExtension.lowercased() == "prst" else { throw PresetError.invalidFile }
         let data = try Data(contentsOf: url)
-        return try PropertyListDecoder().decode(Preset.self, from: data)
+        let preset = try PropertyListDecoder().decode(Preset.self, from: data)
+        guard preset.hasFinitePlaybackSettings else { throw PresetError.invalidFile }
+        return preset
     }
 
     enum PresetError: LocalizedError {
@@ -66,6 +73,7 @@ final class PresetStore: ObservableObject {
     }
 
     func save(_ preset: Preset, replacingExisting: Bool = false) throws {
+        guard preset.hasFinitePlaybackSettings else { throw PresetError.invalidFile }
         guard replacingExisting || !contains(preset) else { throw PresetError.filenameInUse }
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let data = try PropertyListEncoder().encode(preset)

@@ -475,9 +475,19 @@ struct ContentView: View {
     }
 
     private func handlePresetURL(_ url: URL) {
-        guard url.scheme?.lowercased() == "musicplayer" else { return }
-        let rawPath = url.host.map { "/" + $0 + url.path } ?? url.path
-        let presetURL = URL(fileURLWithPath: rawPath.removingPercentEncoding ?? rawPath)
+        let presetURL: URL
+        if url.isFileURL {
+            guard url.pathExtension.lowercased() == "prst" else { return }
+            presetURL = url
+        } else {
+            guard url.scheme?.lowercased() == "musicplayer",
+                  let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let path = components.percentEncodedPath.removingPercentEncoding else { return }
+            let prefix = components.host.flatMap { $0.isEmpty ? nil : "/" + $0 } ?? ""
+            let filePath = prefix + path
+            guard filePath.hasPrefix("/") else { return }
+            presetURL = URL(fileURLWithPath: filePath)
+        }
         do {
             let hasAccess = presetURL.startAccessingSecurityScopedResource()
             defer { if hasAccess { presetURL.stopAccessingSecurityScopedResource() } }

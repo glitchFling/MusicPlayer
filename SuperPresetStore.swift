@@ -30,6 +30,8 @@ struct SuperPreset: Identifiable, Codable, Equatable, Sendable {
     let currentTime: TimeInterval
     let songs: [SuperPresetSong]
     let timestamp: Date
+
+    var hasFinitePlaybackSettings: Bool { speed.isFinite && reverb.isFinite && currentTime.isFinite }
 }
 
 // MARK: - Error type
@@ -84,6 +86,7 @@ final class SuperPresetStore: ObservableObject {
             .filter { $0.pathExtension.lowercased() == "sprst" }
             .compactMap { try? Data(contentsOf: $0) }
             .compactMap { try? PropertyListDecoder().decode(SuperPreset.self, from: $0) }
+            .filter(\.hasFinitePlaybackSettings)
             .sorted { $0.timestamp > $1.timestamp }
     }
 
@@ -170,6 +173,7 @@ final class SuperPresetStore: ObservableObject {
         speed: inout Float,
         reverb: inout Float
     ) throws -> (songs: [Song], currentSongID: UUID?) {
+        guard preset.hasFinitePlaybackSettings else { throw SuperPresetError.invalidFile }
         guard !preset.songs.isEmpty else { throw SuperPresetError.applyFailed("No songs in this super preset.") }
 
         let folder = libraryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -207,7 +211,9 @@ final class SuperPresetStore: ObservableObject {
     func loadExternalPreset(from url: URL) throws -> SuperPreset {
         guard url.pathExtension.lowercased() == "sprst" else { throw SuperPresetError.invalidFile }
         let data = try Data(contentsOf: url)
-        return try PropertyListDecoder().decode(SuperPreset.self, from: data)
+        let preset = try PropertyListDecoder().decode(SuperPreset.self, from: data)
+        guard preset.hasFinitePlaybackSettings else { throw SuperPresetError.invalidFile }
+        return preset
     }
 
     // MARK: - Helpers
