@@ -47,10 +47,11 @@ final class MusicPlayer: ObservableObject {
             guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   let interruption = AVAudioSession.InterruptionType(rawValue: type) else { return }
             if interruption == .began { self?.pause() }
-            else if interruption == .ended { try? self?.audioEngine.start() }
         })
-        observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            try? self?.audioEngine.start()
+        observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            guard let rawReason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  AVAudioSession.RouteChangeReason(rawValue: rawReason) == .oldDeviceUnavailable else { return }
+            self?.pause()
         })
     }
 
@@ -63,7 +64,6 @@ final class MusicPlayer: ObservableObject {
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default, options: [.duckOthers])
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
         } catch { lastError = .engineUnavailable }
     }
 
@@ -76,7 +76,18 @@ final class MusicPlayer: ObservableObject {
         audioEngine.connect(reverb, to: audioEngine.mainMixerNode, format: nil)
         reverb.loadFactoryPreset(.mediumHall)
         reverb.wetDryMix = 0
-        do { try audioEngine.start() } catch { lastError = .engineUnavailable }
+    }
+
+    private func startEngineIfNeeded() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setActive(true)
+        guard !audioEngine.isRunning else { return }
+        do {
+            try audioEngine.start()
+        } catch {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            throw error
+        }
     }
 
     func load(_ song: Song) {
@@ -86,6 +97,12 @@ final class MusicPlayer: ObservableObject {
 #endif
         do {
             let file = try AVAudioFile(forReading: song.fileURL)
+            do {
+                try startEngineIfNeeded()
+            } catch {
+                lastError = .engineUnavailable
+                return
+            }
 #if MUSICPLAYER_ADDONS
             AspaltVision.shared.analyzeAndLog(song: song)
             if warning.isEnabled {
@@ -127,7 +144,7 @@ final class MusicPlayer: ObservableObject {
     func play() {
         guard audioFile != nil else { lastError = .unableToLoad; return }
         do {
-            if !audioEngine.isRunning { try audioEngine.start() }
+            try startEngineIfNeeded()
             playerNode.play()
             playbackState = .playing
             startProgressUpdates()
@@ -143,6 +160,10 @@ final class MusicPlayer: ObservableObject {
     func unload() {
         loadGeneration += 1
         playerNode.stop()
+        if audioEngine.isRunning {
+            audioEngine.pause()
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
         stopProgressUpdates()
         audioFile = nil
         currentSong = nil
@@ -172,14 +193,20 @@ final class MusicPlayer: ObservableObject {
         }
 
         progressOffset = target
-        playerNode.scheduleSegment(file, startingFrame: startFrame, frameCount: AVAudioFrameCount(min(remainingFrames, AVAudioFramePosition(AVAudioFrameCount.max))), at: nil, completionHandler: { [weak self] in
+        playerNode.scheduleSegment(
+            file,
+            startingFrame: startFrame,
+            frameCount: AVAudioFrameCount(min(remainingFrames, AVAudioFramePosition(AVAudioFrameCount.max))),
+            at: nil,
+            completionCallbackType: .dataPlayedBack
+        ) { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self, self.loadGeneration == generation else { return }
                 self.currentTime = self.duration
                 self.stopProgressUpdates()
                 self.playbackState = .finished
             }
-        })
+        }
         currentTime = target
         if wasPlaying {
             playerNode.play()

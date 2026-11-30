@@ -73,6 +73,7 @@ private enum PlaylistError: LocalizedError {
     case duplicateName
     case invalidImage
     case cameraUnavailable
+    case cameraAccessDenied
 
     var errorDescription: String? {
         switch self {
@@ -80,6 +81,7 @@ private enum PlaylistError: LocalizedError {
         case .duplicateName: "A playlist with this filename already exists. Choose a different name."
         case .invalidImage: "That image couldn’t be opened. Choose another photo or image file."
         case .cameraUnavailable: "The camera is unavailable. You can choose a photo, file, or symbol instead."
+        case .cameraAccessDenied: "Camera access is off for MusicPlayer. You can enable it in Settings or choose a different icon source."
         }
     }
 }
@@ -186,19 +188,25 @@ private struct CreatePlaylistView: View {
                     Button { showingFiles = true } label: {
                         Label("Choose from Files", systemImage: "folder")
                     }
+                    .disabled(photoItem != nil)
                     PhotosPicker(selection: $photoItem, matching: .images) {
                         Label("Choose from Photos", systemImage: "photo")
+                    }
+                    if photoItem != nil {
+                        ProgressView("Loading photo…")
                     }
                     Button {
                         Task { await openCamera() }
                     } label: {
                         Label("Take a Picture", systemImage: "camera")
                     }
+                    .disabled(photoItem != nil)
                     NavigationLink {
                         symbolPicker
                     } label: {
                         Label("Choose an SF Symbol", systemImage: "square.grid.2x2")
                     }
+                    .disabled(photoItem != nil)
                 }
                 Section("Description (Optional)") {
                     TextField("Description", text: $details, axis: .vertical)
@@ -270,9 +278,12 @@ private struct CreatePlaylistView: View {
 
     @MainActor
     private func openCamera() async {
-        guard UIImagePickerController.isSourceTypeAvailable(.camera),
-              await AVCaptureDevice.requestAccess(for: .video) else {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
             report(PlaylistError.cameraUnavailable)
+            return
+        }
+        guard await AVCaptureDevice.requestAccess(for: .video) else {
+            report(PlaylistError.cameraAccessDenied)
             return
         }
         showingCamera = true
