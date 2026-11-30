@@ -7,7 +7,9 @@ struct ShareSheet: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        controller.completionWithItemsHandler = { _, _, _, _ in onComplete?() }
+        controller.completionWithItemsHandler = { _, _, _, _ in
+            DispatchQueue.main.async { onComplete?() }
+        }
         return controller
     }
 

@@ -196,6 +196,7 @@ struct UpdatesView: View {
     @State private var isWorking = false
     @State private var errorMessage: String?
     @State private var download: DownloadedIPA?
+    @State private var downloadTask: Task<Void, Never>?
 
     private var appVersion: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -220,7 +221,8 @@ struct UpdatesView: View {
 
                 Section {
                     Button {
-                        Task { await getLatestIPA() }
+                        guard downloadTask == nil else { return }
+                        downloadTask = Task { await getLatestIPA() }
                     } label: {
                         HStack {
                             Label("Get Latest IPA", systemImage: "arrow.down.circle.fill")
@@ -266,6 +268,7 @@ struct UpdatesView: View {
             }
         }
         .onDisappear {
+            downloadTask?.cancel()
             if let url = download?.url { try? FileManager.default.removeItem(at: url) }
             download = nil
         }
@@ -274,13 +277,21 @@ struct UpdatesView: View {
     private func getLatestIPA() async {
         guard !isWorking else { return }
         isWorking = true
-        defer { isWorking = false }
+        defer {
+            isWorking = false
+            downloadTask = nil
+        }
         do {
-            download = try await UpdateService.downloadLatestIPA()
+            let item = try await UpdateService.downloadLatestIPA()
+            guard !Task.isCancelled else {
+                try? FileManager.default.removeItem(at: item.url)
+                return
+            }
+            download = item
         } catch let error as UpdateService.UpdateError {
-            errorMessage = error.localizedDescription
+            if !Task.isCancelled { errorMessage = error.localizedDescription }
         } catch {
-            errorMessage = UpdateService.UpdateError.downloadFailed.localizedDescription
+            if !Task.isCancelled { errorMessage = UpdateService.UpdateError.downloadFailed.localizedDescription }
         }
     }
 }
