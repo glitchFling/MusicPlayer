@@ -1,5 +1,6 @@
 #if MUSICPLAYER_ADDONS
 import AVFoundation
+import Combine
 import Foundation
 
 // MARK: - FocusOnMe
