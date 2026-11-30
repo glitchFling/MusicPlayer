@@ -34,7 +34,7 @@ private enum PlaylistFiles {
         let files = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
             .filter { $0.pathExtension.lowercased() == "plx" }
         let records = files
-            .compactMap { url in
+            .compactMap { url -> PlaylistRecord? in
                 guard let data = try? Data(contentsOf: url),
                       let record = try? PropertyListDecoder().decode(PlaylistRecord.self, from: data),
                       record.version == 1 else { return nil }
