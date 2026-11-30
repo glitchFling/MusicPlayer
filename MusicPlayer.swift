@@ -147,6 +147,10 @@ final class MusicPlayer: ObservableObject {
     }
 
     func play() {
+        if playbackState == .finished, let currentSong {
+            load(currentSong)
+            return
+        }
         guard audioFile != nil else { lastError = .unableToLoad; return }
         do {
             try startEngineIfNeeded()

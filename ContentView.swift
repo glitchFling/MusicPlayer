@@ -245,7 +245,7 @@ struct ContentView: View {
             Button("PLAY (25% VOLUME)", role: .destructive) {
                 if let song = loudSongToConfirm {
                     player.setVolume(VolumeWarningService.autoVolumeFactor)
-                    player.load(song)
+                    playAndRemember(song)
                     loudSongToConfirm = nil
                 }
             }
@@ -380,19 +380,25 @@ struct ContentView: View {
         }
 #endif
         player.setVolume(1.0)
-        player.load(song)
+        playAndRemember(song)
+    }
+
+    private func playAndRemember(_ song: Song) {
+        let previous = player.currentSong
+        guard player.load(song), let previous,
+              previous.id != song.id || previous.fileURL != song.fileURL else { return }
+        playHistory.append(previous)
+        if playHistory.count > 20 { playHistory.removeFirst() }
     }
 
     private func skipToNext() {
         guard let current = player.currentSong else { playRandomSong(); return }
-        playHistory.append(current)
-        if playHistory.count > 20 { playHistory.removeFirst() }
         switch playbackMode {
         case .shuffle: playRandomSong()
         case .repeatOne, .repeatAll:
             guard let index = session.songs.firstIndex(where: { $0.id == current.id }) else { return }
             if let nextSong = findNextPlayableSong(from: index) {
-                player.load(nextSong)
+                playAndRemember(nextSong)
             }
         }
     }
@@ -400,8 +406,7 @@ struct ContentView: View {
     private func skipToPrevious() {
         if player.currentTime > 3 { player.seek(to: 0); return }
         while let previous = playHistory.popLast() {
-            if isSongPlayable(previous) {
-                player.load(previous)
+            if isSongPlayable(previous), player.load(previous) {
                 return
             }
         }
@@ -439,20 +444,20 @@ struct ContentView: View {
             guard let current = player.currentSong,
                   let index = session.songs.firstIndex(where: { $0.id == current.id }) else {
                 if let first = session.songs.first(where: { isSongPlayable($0) }) {
-                    player.load(first)
+                    playAndRemember(first)
                 }
                 return
             }
             if let nextSong = findNextPlayableSong(from: index) {
-                player.load(nextSong)
+                playAndRemember(nextSong)
             }
         case .shuffle:
-            if let song = randomSong(excluding: player.currentSong) { player.load(song) }
+            if let song = randomSong(excluding: player.currentSong) { playAndRemember(song) }
         }
     }
 
     private func playRandomSong() {
-        if let song = randomSong(excluding: player.currentSong) { player.load(song) }
+        if let song = randomSong(excluding: player.currentSong) { playAndRemember(song) }
     }
 
     private var errorPresented: Binding<Bool> {
