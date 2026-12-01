@@ -111,8 +111,7 @@ final class MusicPlayerSmokeTests: XCTestCase {
         XCTAssertTrue(artworkSync.waitForExistence(timeout: 5))
         let originalValue = artworkSync.value as? String
         let changedValue = originalValue == "1" ? "0" : "1"
-        artworkSync.tap()
-        XCTAssertEqual(artworkSync.value as? String, changedValue)
+        toggleArtworkSync(artworkSync, expecting: changedValue)
 
         app.terminate()
         app.launch()
@@ -120,7 +119,14 @@ final class MusicPlayerSmokeTests: XCTestCase {
         settings.tap()
         XCTAssertTrue(artworkSync.waitForExistence(timeout: 5))
         XCTAssertEqual(artworkSync.value as? String, changedValue)
-        artworkSync.tap()
-        XCTAssertEqual(artworkSync.value as? String, originalValue)
+        toggleArtworkSync(artworkSync, expecting: originalValue == "1" ? "1" : "0")
+    }
+
+    private func toggleArtworkSync(_ control: XCUIElement, expecting value: String) {
+        control.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let updated = NSPredicate(format: "value == %@", value)
+        XCTAssertEqual(XCTWaiter.wait(for: [
+            XCTNSPredicateExpectation(predicate: updated, object: control)
+        ], timeout: 5), .completed)
     }
 }
