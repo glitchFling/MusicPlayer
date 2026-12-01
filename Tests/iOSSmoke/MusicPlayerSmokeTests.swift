@@ -5,6 +5,29 @@ final class MusicPlayerSmokeTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testClearAllDataRemovesSeededLibrary() {
+        let app = XCUIApplication()
+        app.launch()
+        let track = app.descendants(matching: .any)["session-song-00000000-0000-0000-0000-000000000001"].firstMatch
+        if !track.waitForExistence(timeout: 3) { app.swipeUp() }
+        XCTAssertTrue(track.waitForExistence(timeout: 5))
+        app.swipeDown()
+        app.buttons["Settings"].tap()
+        let reset = app.buttons["Clear All Data"]
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        reset.tap()
+        let confirmation = app.alerts["Clear all MusicPlayer data?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Clear All Data"].tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        let empty = app.staticTexts["No tapes in the session yet."]
+        if !empty.waitForExistence(timeout: 3) { app.swipeUp() }
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+        XCTAssertFalse(track.exists)
+    }
+
     func testClearAllStaysEmptyAfterRelaunch() {
         let app = XCUIApplication()
         app.launch()

@@ -175,4 +175,19 @@ jobs:
             -configuration Debug -sdk iphonesimulator \
             -destination "platform=iOS Simulator,id=$SMOKE_DEVICE" \
             -derivedDataPath "$SMOKE_DERIVED_DATA" -parallel-testing-enabled NO \
+            -skip-testing:MusicPlayerSmokeTests/MusicPlayerSmokeTests/testClearAllDataRemovesSeededLibrary \
+            CODE_SIGNING_ALLOWED=NO test
+
+      - name: Test full data reset with a fresh fixture
+        timeout-minutes: 10
+        run: |
+          xcrun simctl uninstall "$SMOKE_DEVICE" "$SMOKE_BUNDLE_ID"
+          xcrun simctl install "$SMOKE_DEVICE" "$SMOKE_APP"
+          container="$(xcrun simctl get_app_container "$SMOKE_DEVICE" "$SMOKE_BUNDLE_ID" data)"
+          python3 Tests/iOSSmoke/seed_audio.py "$container"
+          xcodebuild -project MusicPlayer.xcodeproj -scheme MusicPlayer \
+            -configuration Debug -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=$SMOKE_DEVICE" \
+            -derivedDataPath "$SMOKE_DERIVED_DATA" -parallel-testing-enabled NO \
+            -only-testing:MusicPlayerSmokeTests/MusicPlayerSmokeTests/testClearAllDataRemovesSeededLibrary \
             CODE_SIGNING_ALLOWED=NO test
