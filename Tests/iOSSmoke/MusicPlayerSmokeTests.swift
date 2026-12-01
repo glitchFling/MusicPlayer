@@ -23,8 +23,16 @@ final class MusicPlayerSmokeTests: XCTestCase {
         }
         XCTAssertTrue(fixtures.waitForExistence(timeout: 5), app.debugDescription)
         fixtures.tap()
-        app.buttons["More"].firstMatch.tap()
-        app.buttons["Select"].firstMatch.tap()
+        let select = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label IN %@", ["Select", "Select Items"])
+        ).firstMatch
+        if !select.waitForExistence(timeout: 2) {
+            let more = app.navigationBars.buttons["More"].firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout: 5), app.debugDescription)
+            more.tap()
+        }
+        XCTAssertTrue(select.waitForExistence(timeout: 5), app.debugDescription)
+        select.tap()
         for title in ["Valid Import", "Broken One", "Broken Two"] {
             let file = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
             XCTAssertTrue(file.waitForExistence(timeout: 5))
