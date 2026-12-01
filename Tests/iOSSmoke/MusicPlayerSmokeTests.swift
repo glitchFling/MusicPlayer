@@ -99,4 +99,28 @@ final class MusicPlayerSmokeTests: XCTestCase {
         link.tap()
         XCTAssertTrue(app.navigationBars["Playlists"].waitForExistence(timeout: 5))
     }
+
+    func testArtworkThemePreferencePersistsAfterRelaunch() {
+        let app = XCUIApplication()
+        app.launch()
+
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        let artworkSync = app.switches["sync-with-artwork"]
+        XCTAssertTrue(artworkSync.waitForExistence(timeout: 5))
+        let originalValue = artworkSync.value as? String
+        let changedValue = originalValue == "1" ? "0" : "1"
+        artworkSync.tap()
+        XCTAssertEqual(artworkSync.value as? String, changedValue)
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        XCTAssertTrue(artworkSync.waitForExistence(timeout: 5))
+        XCTAssertEqual(artworkSync.value as? String, changedValue)
+        artworkSync.tap()
+        XCTAssertEqual(artworkSync.value as? String, originalValue)
+    }
 }
