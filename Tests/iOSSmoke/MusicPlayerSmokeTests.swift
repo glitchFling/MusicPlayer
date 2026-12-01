@@ -67,8 +67,30 @@ final class MusicPlayerSmokeTests: XCTestCase {
         let backToLibrary = app.buttons["Back to library"]
         XCTAssertTrue(backToLibrary.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Smoke Test Audio"].exists)
+
+        let favorite = app.buttons["toggle-song-favorite"]
+        XCTAssertTrue(favorite.waitForExistence(timeout: 5))
+        favorite.tap()
+        let starred = NSPredicate(format: "label == %@", "Remove from favorites")
+        XCTAssertEqual(XCTWaiter.wait(for: [
+            XCTNSPredicateExpectation(predicate: starred, object: favorite)
+        ], timeout: 5), .completed)
+
         backToLibrary.tap()
         XCTAssertTrue(app.descendants(matching: .any)["open-playlists"].firstMatch.waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launch()
+        openPlaylists(in: app)
+        app.staticTexts[playlistName].tap()
+        let savedPlay = app.buttons["Play Playlist"]
+        XCTAssertTrue(savedPlay.waitForExistence(timeout: 5))
+        if !savedPlay.isHittable { app.swipeUp() }
+        savedPlay.tap()
+        XCTAssertTrue(favorite.waitForExistence(timeout: 5))
+        XCTAssertEqual(XCTWaiter.wait(for: [
+            XCTNSPredicateExpectation(predicate: starred, object: favorite)
+        ], timeout: 5), .completed)
     }
 
     private func openPlaylists(in app: XCUIApplication) {
