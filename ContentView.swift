@@ -69,6 +69,7 @@ struct ContentView: View {
     @State private var isImportingAudio = false
     @State private var importCompleted = 0
     @State private var importTotal = 0
+    @State private var importFailures: [String] = []
 #if MUSICPLAYER_ADDONS
     @State private var loudSongToConfirm: Song?
     @State private var loudSongPlaylist: [Song]?
@@ -165,20 +166,25 @@ struct ContentView: View {
                 importCompleted = 0
                 isImportingAudio = !urls.isEmpty
                 Task {
+                    var failures: [String] = []
                     for url in urls {
                         defer { importCompleted += 1 }
 #if MUSICPLAYER_ADDONS
                         if url.pathExtension.lowercased() == "zip" {
-                            await importZIP(url)
+                            failures += await importZIP(url)
                             continue
                         }
 #endif
-                        if let song = await library.importSong(from: url) {
+                        do {
+                            let song = try await library.importFile(from: url, requiresSecurityScope: true)
                             session.addToSession(song)
+                        } catch {
+                            failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
                         }
                     }
                     await MainActor.run {
                         isImportingAudio = false
+                        importFailures = failures
 #if MUSICPLAYER_ADDONS
                         if VolumeWarningService.shared.isEnabled {
                             VolumeWarningService.shared.scanCurrentSessionIfNeeded()
@@ -189,6 +195,23 @@ struct ContentView: View {
             case .failure: library.lastError = .accessDenied
             }
         } .disabled(isImportingAudio)
+        .sheet(isPresented: Binding(
+            get: { !importFailures.isEmpty },
+            set: { if !$0 { importFailures = [] } }
+        )) {
+            NavigationStack {
+                List(importFailures.indices, id: \.self) { index in
+                    Text(importFailures[index])
+                }
+                .navigationTitle("Files not imported")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { importFailures = [] }
+                    }
+                }
+            }
+        }
         .overlay {
             if isImportingAudio {
                 ZStack {
@@ -633,10 +656,12 @@ struct ContentView: View {
         session.replaceAll(with: songs)
     }
 
-    private func importZIP(_ zipURL: URL) async {
+    private func importZIP(_ zipURL: URL) async -> [String] {
+        var failures: [String] = []
         do {
             let hasAccess = zipURL.startAccessingSecurityScopedResource()
             defer { if hasAccess { zipURL.stopAccessingSecurityScopedResource() } }
+            guard hasAccess else { throw SongLibrary.LibraryError.accessDenied }
             let folder = FileManager.default.temporaryDirectory
                 .appendingPathComponent("Suitcase-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: folder) }
@@ -644,8 +669,11 @@ struct ContentView: View {
                 try SuitcaseService.extractAudio(from: zipURL, into: folder)
             }.value
             for extractedURL in extracted {
-                if let song = await library.importLocalSong(from: extractedURL) {
-                    await MainActor.run { session.addToSession(song) }
+                do {
+                    let song = try await library.importFile(from: extractedURL, requiresSecurityScope: false)
+                    session.addToSession(song)
+                } catch {
+                    failures.append("\(zipURL.lastPathComponent) / \(extractedURL.lastPathComponent): \(error.localizedDescription)")
                 }
             }
             await MainActor.run {
@@ -654,8 +682,9 @@ struct ContentView: View {
                 }
             }
         } catch {
-            await MainActor.run { library.lastError = .importFailed }
+            failures.append("\(zipURL.lastPathComponent): \(error.localizedDescription)")
         }
+        return failures
     }
 #endif
     private var header: some View {

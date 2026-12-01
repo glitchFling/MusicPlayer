@@ -50,21 +50,23 @@ public final class SongLibrary: ObservableObject {
     /// Imports a song and returns the newly-created `Song`, or `nil` on failure.
     @discardableResult
     public func importSong(from pickedURL: URL) async -> Song? {
-        await importSong(from: pickedURL, requiresSecurityScope: true)
+        do { return try await importFile(from: pickedURL, requiresSecurityScope: true) }
+        catch { lastError = error as? LibraryError ?? .importFailed; return nil }
     }
 
     @discardableResult
     func importLocalSong(from url: URL, title: String? = nil) async -> Song? {
-        await importSong(from: url, requiresSecurityScope: false, title: title)
+        do { return try await importFile(from: url, requiresSecurityScope: false, title: title) }
+        catch { lastError = error as? LibraryError ?? .importFailed; return nil }
     }
 
-    private func importSong(from pickedURL: URL, requiresSecurityScope: Bool, title: String? = nil) async -> Song? {
+    func importFile(from pickedURL: URL, requiresSecurityScope: Bool, title: String? = nil) async throws -> Song {
         let hasAccess = pickedURL.startAccessingSecurityScopedResource()
         defer { if hasAccess { pickedURL.stopAccessingSecurityScopedResource() } }
-        guard hasAccess || !requiresSecurityScope else { lastError = .accessDenied; return nil }
+        guard hasAccess || !requiresSecurityScope else { throw LibraryError.accessDenied }
 
         do { _ = try AVAudioFile(forReading: pickedURL) }
-        catch { lastError = .unsupportedFormat; return nil }
+        catch { throw LibraryError.unsupportedFormat }
 
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -99,8 +101,7 @@ public final class SongLibrary: ObservableObject {
             songs = updated
             return song
         } catch {
-            lastError = .importFailed
-            return nil
+            throw LibraryError.importFailed
         }
     }
 
