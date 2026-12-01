@@ -24,6 +24,10 @@ enum PlaybackMode: String, CaseIterable {
 }
 
 struct ContentView: View {
+    let restart: () -> Void
+
+    private enum Screen: Hashable { case player, playlists }
+    @State private var navigation = NavigationPath()
     @StateObject private var player = MusicPlayer()
     @StateObject private var artworkAccent = ArtworkAccentStore()
     @StateObject private var favorites = FavoritesStore()
@@ -95,40 +99,17 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigation) {
             ZStack {
                 theme.background.ignoresSafeArea()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         header
-                        NavigationLink {
-                            PlayerView(
-                                player: player,
-                                session: session,
-                                accents: artworkAccent,
-                                favorites: favorites,
-                                refreshFavorites: { await favorites.refresh(favoriteSongsToCheck) },
-                                playbackMode: $playbackMode,
-                                speed: $speed,
-                                reverbAmount: $reverbAmount,
-                                isSelecting: $isSelecting,
-                                isScrubbing: $isScrubbing,
-                                scrubTime: $scrubTime,
-                                nextPlaybackMode: { nextPlaybackMode },
-                                skipToPrevious: skipToPrevious,
-                                skipToNext: skipToNext,
-                                playRandomSong: playRandomSong,
-                                exportSongs: { songs, archiveName in exportSongs(songs, archiveName: archiveName) }
-                            )
-                        } label: {
+                        NavigationLink(value: Screen.player) {
                             Label("MP3 PLAYER", systemImage: "music.note.list")
                         }
                         .buttonStyle(DeckButtonStyle(accent: true))
-                        NavigationLink {
-                            PlaylistsView { songs, start in
-                                requestPlaySong(start, playlist: songs)
-                            }
-                        } label: {
+                        NavigationLink(value: Screen.playlists) {
                             Label("PLAYLISTS", systemImage: "music.note.list")
                         }
                         .buttonStyle(DeckButtonStyle())
@@ -147,6 +128,33 @@ struct ContentView: View {
                         libraryList
                     }
                     .padding(24)
+                }
+            }
+            .navigationDestination(for: Screen.self) { screen in
+                switch screen {
+                case .player:
+                    PlayerView(
+                        player: player,
+                        session: session,
+                        accents: artworkAccent,
+                        favorites: favorites,
+                        refreshFavorites: { await favorites.refresh(favoriteSongsToCheck) },
+                        playbackMode: $playbackMode,
+                        speed: $speed,
+                        reverbAmount: $reverbAmount,
+                        isSelecting: $isSelecting,
+                        isScrubbing: $isScrubbing,
+                        scrubTime: $scrubTime,
+                        nextPlaybackMode: { nextPlaybackMode },
+                        skipToPrevious: skipToPrevious,
+                        skipToNext: skipToNext,
+                        playRandomSong: playRandomSong,
+                        exportSongs: { songs, archiveName in exportSongs(songs, archiveName: archiveName) }
+                    )
+                case .playlists:
+                    PlaylistsView { songs, start in
+                        requestPlaySong(start, playlist: songs)
+                    }
                 }
             }
         }
@@ -207,7 +215,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingSettings) {
             NavigationStack {
-                SettingsView()
+                SettingsView(clearAllData: resetAppData)
             }
         }
         .overlay {
@@ -319,6 +327,69 @@ struct ContentView: View {
         try? FileManager.default.removeItem(at: folder)
     }
 
+    private func resetAppData() throws {
+        guard !isImportingAudio, !isExporting, !favorites.isSaving else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Wait for the current import, export, or favorite update to finish."
+            ])
+        }
+#if MUSICPLAYER_ADDONS
+        guard !VolumeWarningService.shared.isScanning else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Wait for the current volume scan to finish."
+            ])
+        }
+#endif
+        let manager = FileManager.default
+        let documents = try manager.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let support = try manager.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let caches = try manager.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let appDocuments = documents.appendingPathComponent("MusicPlayer", isDirectory: true)
+        let folders = ["Playlists", "Favorites", "Presets", "Super Presets", "Library", "VirtualList"]
+            .map { appDocuments.appendingPathComponent($0, isDirectory: true) }
+            + [documents.appendingPathComponent("Telemetry", isDirectory: true),
+               support.appendingPathComponent("Songs", isDirectory: true),
+               support.appendingPathComponent("MusicPlayer", isDirectory: true)
+                   .appendingPathComponent("Presets", isDirectory: true),
+               caches.appendingPathComponent("DeBlytes", isDirectory: true)]
+        let staging = manager.temporaryDirectory.appendingPathComponent("MusicPlayerReset-\(UUID())", isDirectory: true)
+        try manager.createDirectory(at: staging, withIntermediateDirectories: false)
+        var moved: [(source: URL, staged: URL)] = []
+        do {
+            for source in folders where manager.fileExists(atPath: source.path) {
+                let staged = staging.appendingPathComponent(String(moved.count), isDirectory: true)
+                try manager.moveItem(at: source, to: staged)
+                moved.append((source, staged))
+            }
+        } catch {
+            for item in moved.reversed() {
+                try manager.moveItem(at: item.staged, to: item.source)
+            }
+            try? manager.removeItem(at: staging)
+            throw error
+        }
+        player.unload()
+        library.clearLoadedData()
+        session.clear()
+        PresetStore.shared.reload()
+        SuperPresetStore.shared.reload()
+#if MUSICPLAYER_ADDONS
+        VirtualListStore.shared.clearLoadedData()
+        VolumeWarningService.shared.clearLoadedData()
+        DeBlytesService.shared.isEnabled = false
+        DeBlytesService.shared.clearCache()
+        BetterMusicProcessor.shared.isEnabled = false
+        FocusOnMeService.shared.isEnabled = false
+        TelemetryAspalt.shared.endSession()
+        TelemetryAspalt.shared.isEnabled = true
+#endif
+        if let bundleID = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: bundleID)
+        }
+        defer { restart() }
+        try manager.removeItem(at: staging)
+    }
+
     private func exportSongs(_ songs: [Song], archiveName: String?) {
         guard !isExporting, shareDirectory == nil else { return }
         guard !songs.isEmpty else { library.lastError = .exportFailed; return }
@@ -419,7 +490,12 @@ struct ContentView: View {
         }
         guard player.load(song) else { return }
         playlistQueue = playlist.map { SongSession(library: $0) }
-        if playlist != nil { playbackMode = .repeatAll }
+        if playlist != nil {
+            playbackMode = .repeatAll
+            var playerPath = NavigationPath()
+            playerPath.append(Screen.player)
+            navigation = playerPath
+        }
         playHistory.removeAll()
     }
 
@@ -797,5 +873,5 @@ struct ContentView: View {
     }
 
 struct ContentView_Previews: PreviewProvider {
-    static var previews: some View { ContentView() }
+    static var previews: some View { ContentView(restart: {}) }
 }

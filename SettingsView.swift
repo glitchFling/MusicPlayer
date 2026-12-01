@@ -1,9 +1,12 @@
 import SwiftUI
 
 struct SettingsView: View {
+    let clearAllData: () throws -> Void
     @Environment(\.deckTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var showingUpdates = false
+    @State private var confirmingReset = false
+    @State private var resetError: String?
     @AppStorage(DeckTheme.syncPreference) private var syncWithArtwork = false
 #if MUSICPLAYER_ADDONS
     @AppStorage("virtuallist_enabled") private var virtualListEnabled = false
@@ -49,6 +52,11 @@ struct SettingsView: View {
                     .listRowBackground(theme.surface)
                 } header: {
                     Text("SYSTEM")
+                }
+
+                Section("Data") {
+                    Button("Clear All Data", role: .destructive) { confirmingReset = true }
+                        .listRowBackground(theme.surface)
                 }
 
 #if MUSICPLAYER_ADDONS
@@ -196,6 +204,23 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showingUpdates) {
             NavigationStack { UpdatesView() }
+        }
+        .alert("Clear all MusicPlayer data?", isPresented: $confirmingReset) {
+            Button("Clear All Data", role: .destructive) {
+                do { try clearAllData() }
+                catch { resetError = error.localizedDescription }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes imported songs, artwork, the session, playlists, favorites, presets, and settings from MusicPlayer. The app will return to a fresh Library.")
+        }
+        .alert("Couldn’t reset MusicPlayer", isPresented: Binding(
+            get: { resetError != nil },
+            set: { if !$0 { resetError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(resetError ?? "")
         }
     }
 }

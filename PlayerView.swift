@@ -142,6 +142,9 @@ struct PlayerView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back to library")
             Spacer()
+            if let song = player.currentSong {
+                favoriteButton(for: song)
+            }
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 6)
@@ -153,9 +156,6 @@ struct PlayerView: View {
             VStack(spacing: 5) {
                 HStack(spacing: 6) {
                     Text("NOW PLAYING").font(.system(size: 10, weight: .bold, design: .monospaced)).tracking(2).foregroundColor(accent)
-                    if let song = player.currentSong {
-                        favoriteButton(for: song)
-                    }
 #if MUSICPLAYER_ADDONS
                     if let current = player.currentSong {
                         Button {
@@ -170,7 +170,11 @@ struct PlayerView: View {
                     }
 #endif
                 }
-                Text(player.currentSong?.title ?? "Select a tape to begin").font(.system(.title2, design: .serif)).foregroundColor(.deckBone).multilineTextAlignment(.center).lineLimit(2)
+                Text(player.currentSong?.title ?? "Select a tape to begin")
+                    .font(.system(.title2, design: .serif))
+                    .foregroundColor(.deckBone)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(player.currentSong?.artist ?? (isPlaying ? "PLAYING" : "READY")).font(.system(size: 11, design: .monospaced)).foregroundColor(.deckBone.opacity(0.62)).lineLimit(1)
             }
         }

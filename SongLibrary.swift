@@ -42,6 +42,11 @@ public final class SongLibrary: ObservableObject {
         loadManifest()
     }
 
+    func clearLoadedData() {
+        songs = []
+        lastError = nil
+    }
+
     /// Imports a song and returns the newly-created `Song`, or `nil` on failure.
     @discardableResult
     public func importSong(from pickedURL: URL) async -> Song? {

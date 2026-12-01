@@ -132,9 +132,7 @@ struct PlaylistsView: View {
                     .listRowBackground(theme.surface)
             }
             ForEach(playlists) { playlist in
-                NavigationLink {
-                    PlaylistDetailView(playlist: playlist, play: play, onUpdate: reload)
-                } label: {
+                NavigationLink(value: playlist.id) {
                     HStack(spacing: 12) {
                         PlaylistIconView(icon: playlist.record.icon)
                         VStack(alignment: .leading, spacing: 4) {
@@ -154,6 +152,11 @@ struct PlaylistsView: View {
         .overlay {
             if playlists.isEmpty && unreadableCount == 0 {
                 ContentUnavailableView("No Playlists", systemImage: "music.note.list", description: Text("Tap + to create a playlist."))
+            }
+        }
+        .navigationDestination(for: UUID.self) { id in
+            if let playlist = playlists.first(where: { $0.id == id }) {
+                PlaylistDetailView(playlist: playlist, play: play, onUpdate: reload)
             }
         }
         .navigationTitle("Playlists")
@@ -318,14 +321,7 @@ private struct PlaylistDetailView: View {
             Button {
                 if let song { play(tracks, song) }
             } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(song?.title ?? "Song unavailable")
-                    if let artist = song?.artist, !artist.isEmpty {
-                        Text(artist)
-                            .font(.caption)
-                            .foregroundStyle(Color.deckBone.opacity(0.64))
-                    }
-                }
+                songLabel(song)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -354,6 +350,21 @@ private struct PlaylistDetailView: View {
         }
     }
 
+    private func songLabel(_ song: Song?) -> some View {
+        HStack(spacing: 10) {
+            ArtworkView(url: song?.artworkURL, size: 42)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(song?.title ?? "Song unavailable")
+                if let artist = song?.artist, !artist.isEmpty {
+                    Text(artist)
+                        .font(.caption)
+                        .foregroundStyle(Color.deckBone.opacity(0.64))
+                }
+            }
+        }
+    }
+
     private func removeSong(_ id: UUID) {
         save(songIDs.filter { $0 != id })
     }
@@ -366,7 +377,11 @@ private struct PlaylistDetailView: View {
                 Button {
                     save(songIDs + [song.id])
                 } label: {
-                    Label(song.title, systemImage: "plus.circle")
+                    HStack {
+                        songLabel(song)
+                        Spacer()
+                        Image(systemName: "plus.circle").foregroundStyle(theme.accent)
+                    }
                 }
                 .listRowBackground(theme.surface)
             }

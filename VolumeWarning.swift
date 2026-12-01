@@ -330,6 +330,20 @@ final class VolumeWarningService: ObservableObject {
             self.peakDBBySongID = loaded
         }
     }
+
+    @MainActor
+    func clearLoadedData() {
+        isEnabled = false
+        pendingSessionScan = false
+        manualFlags.removeAll()
+        peakDBBySongID.removeAll()
+        loudSongIDs.removeAll()
+        scanProgress = 0
+        currentScanningTitle = ""
+        autoSkip = true
+        autoVolumeLimit = true
+        thresholdDB = 85
+    }
 }
 
 // MARK: - VolumeWarning Side-App View

@@ -215,6 +215,12 @@ public final class VirtualListStore: ObservableObject {
         playlists = stored
     }
 
+    func clearLoadedData() {
+        playlists = []
+        currentPlaylistIndex = 0
+        isEnabled = false
+    }
+
     /// Load songs from the library by ID. Missing IDs are silently skipped.
     public func resolveSongs(_ songIDs: [UUID], from library: SongLibrary) -> [Song] {
         songIDs.compactMap { id in library.songs.first { $0.id == id } }
