@@ -383,6 +383,7 @@ private struct PlaylistDetailView: View {
                         Image(systemName: "plus.circle").foregroundStyle(theme.accent)
                     }
                 }
+                .accessibilityIdentifier("playlist-picker-song-\(song.id.uuidString)")
                 .listRowBackground(theme.surface)
             }
             .overlay {

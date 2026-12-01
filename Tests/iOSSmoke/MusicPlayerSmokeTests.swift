@@ -47,7 +47,28 @@ final class MusicPlayerSmokeTests: XCTestCase {
         app.terminate()
         app.launch()
         openPlaylists(in: app)
-        XCTAssertTrue(app.staticTexts[playlistName].waitForExistence(timeout: 5))
+        let playlist = app.staticTexts[playlistName]
+        XCTAssertTrue(playlist.waitForExistence(timeout: 5))
+        playlist.tap()
+
+        let addSongs = app.buttons["Add Songs"]
+        XCTAssertTrue(addSongs.waitForExistence(timeout: 5))
+        if !addSongs.isHittable { app.swipeUp() }
+        addSongs.tap()
+        let seededTrack = app.buttons["playlist-picker-song-00000000-0000-0000-0000-000000000001"]
+        XCTAssertTrue(seededTrack.waitForExistence(timeout: 5))
+        seededTrack.tap()
+        app.navigationBars["Add Songs"].buttons["Done"].tap()
+
+        let play = app.buttons["Play Playlist"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertTrue(play.isEnabled)
+        play.tap()
+        let backToLibrary = app.buttons["Back to library"]
+        XCTAssertTrue(backToLibrary.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Smoke Test Audio"].exists)
+        backToLibrary.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["open-playlists"].firstMatch.waitForExistence(timeout: 5))
     }
 
     private func openPlaylists(in app: XCUIApplication) {
