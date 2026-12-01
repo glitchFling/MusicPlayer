@@ -1,13 +1,58 @@
 import SwiftUI
 import UIKit
 
+struct DeckTheme {
+    static let syncPreference = "sync_theme_with_artwork"
+    static let standard = DeckTheme(accent: .deckBrass, background: .deckCharcoal, surface: .deckGraphite, border: .deckHairline)
+
+    let accent: Color
+    let background: Color
+    let surface: Color
+    let border: Color
+    var isArtworkDerived = false
+
+    init(accent: Color, background: Color, surface: Color, border: Color) {
+        self.accent = accent
+        self.background = background
+        self.surface = surface
+        self.border = border
+    }
+
+    init(artwork: ArtworkAccent.RGB) {
+        func tint(base: Double, strength: Double) -> Color {
+            Color(red: base + artwork.red * strength,
+                  green: base + artwork.green * strength,
+                  blue: base + artwork.blue * strength)
+        }
+
+        accent = tint(base: 0.57, strength: 0.38)
+        background = tint(base: 0.07, strength: 0.13)
+        surface = tint(base: 0.12, strength: 0.19)
+        border = tint(base: 0.21, strength: 0.22)
+        isArtworkDerived = true
+    }
+}
+
+private enum DeckThemeKey: EnvironmentKey {
+    static let defaultValue = DeckTheme.standard
+}
+
+extension EnvironmentValues {
+    var deckTheme: DeckTheme {
+        get { self[DeckThemeKey.self] }
+        set { self[DeckThemeKey.self] = newValue }
+    }
+}
+
 struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
     let onComplete: (() -> Void)?
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        controller.completionWithItemsHandler = { _, _, _, _ in onComplete?() }
+        controller.completionWithItemsHandler = { _, _, _, _ in
+            DispatchQueue.main.async { onComplete?() }
+        }
         return controller
     }
 
@@ -15,22 +60,24 @@ struct ShareSheet: UIViewControllerRepresentable {
 }
 
 struct DeckIconButtonStyle: ButtonStyle {
+    @Environment(\.deckTheme) private var theme
     var accent = false
-    var accentColor: Color = .deckBrass
+    var accentColor: Color? = nil
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 18, weight: .semibold))
             .foregroundColor(accent ? .deckCharcoal : .deckBone)
             .frame(width: 52, height: 52)
-            .background(accent ? accentColor : Color.deckGraphite)
+            .background(accent ? (accentColor ?? theme.accent) : theme.surface)
             .clipShape(Circle())
-            .overlay(Circle().stroke(Color.deckHairline, lineWidth: 1))
+            .overlay(Circle().stroke(theme.border, lineWidth: 1))
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
     }
 }
 
 struct DeckPanel<Content: View>: View {
+    @Environment(\.deckTheme) private var theme
     let content: Content
 
     init(@ViewBuilder content: () -> Content) { self.content = content() }
@@ -38,8 +85,8 @@ struct DeckPanel<Content: View>: View {
     var body: some View {
         content
             .padding(16)
-            .background(Color.deckGraphite.opacity(0.92))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.deckHairline, lineWidth: 1))
+            .background(theme.surface.opacity(0.92))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(theme.border, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 22))
             .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
     }
@@ -58,19 +105,45 @@ extension Color {
 enum ArtworkAccent {
     static let fallback = Color.deckBrass
 
-    static func rgb(for url: URL?) -> (Double, Double, Double)? {
-        guard let url, let image = UIImage(contentsOfFile: url.path), let cgImage = image.cgImage else { return nil }
+    typealias RGB = (red: Double, green: Double, blue: Double)
+
+    static func colors(for url: URL) -> (accent: RGB, average: RGB)? {
+        guard let image = UIImage(contentsOfFile: url.path), let cgImage = image.cgImage else { return nil }
         let size = 48
         var pixels = [UInt8](repeating: 0, count: size * size * 4)
-        guard let context = CGContext(data: &pixels, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.interpolationQuality = .high
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        let rendered = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress,
+                width: size,
+                height: size,
+                bitsPerComponent: 8,
+                bytesPerRow: size * 4,
+                space: colorSpace,
+                bitmapInfo: bitmapInfo
+            ) else { return false }
+            context.interpolationQuality = .high
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+            return true
+        }
+        guard rendered else { return nil }
 
         var candidates: [(score: Double, red: Double, green: Double, blue: Double)] = []
+        var totalRed = 0.0
+        var totalGreen = 0.0
+        var totalBlue = 0.0
+        var totalAlpha = 0.0
         for index in stride(from: 0, to: pixels.count, by: 4) {
-            let red = Double(pixels[index]) / 255
-            let green = Double(pixels[index + 1]) / 255
-            let blue = Double(pixels[index + 2]) / 255
+            let alpha = Double(pixels[index + 3])
+            guard alpha > 0 else { continue }
+            totalRed += Double(pixels[index])
+            totalGreen += Double(pixels[index + 1])
+            totalBlue += Double(pixels[index + 2])
+            totalAlpha += alpha
+            let red = Double(pixels[index]) / alpha
+            let green = Double(pixels[index + 1]) / alpha
+            let blue = Double(pixels[index + 2]) / alpha
             let maximum = max(red, green, blue)
             let minimum = min(red, green, blue)
             let saturation = maximum == 0 ? 0 : (maximum - minimum) / maximum
@@ -79,31 +152,34 @@ enum ArtworkAccent {
             let score = saturation * 0.7 + (1 - abs(luminance - 0.42)) * 0.3
             candidates.append((score, red, green, blue))
         }
-        guard !candidates.isEmpty else { return nil }
+        guard totalAlpha > 0 else { return nil }
+        let average = (totalRed / totalAlpha, totalGreen / totalAlpha, totalBlue / totalAlpha)
+        guard !candidates.isEmpty else { return (average, average) }
         candidates.sort { $0.score > $1.score }
         let sample = candidates.prefix(max(1, candidates.count / 12))
         let count = Double(sample.count)
         let red = sample.reduce(0) { $0 + $1.red } / count
         let green = sample.reduce(0) { $0 + $1.green } / count
         let blue = sample.reduce(0) { $0 + $1.blue } / count
-        return (red, green, blue)
+        return ((red, green, blue), average)
     }
 }
 
 struct ArtworkPalette {
     let accent: Color
-    let background: Color
-    let secondary: Color
+    let average: Color
+    let theme: DeckTheme
 }
 
 extension ArtworkPalette {
-    static let fallback = ArtworkPalette(accent: .deckBrass, background: .deckCharcoal, secondary: .deckGraphite)
+    static let fallback = ArtworkPalette(accent: .deckBrass, average: .deckBrass, theme: .standard)
 }
 
-func artworkPalette(from rgb: (Double, Double, Double)?) -> ArtworkPalette {
-    guard let rgb else { return .fallback }
-    let base = Color(red: rgb.0, green: rgb.1, blue: rgb.2)
-    return ArtworkPalette(accent: base, background: base.opacity(0.52), secondary: base.opacity(0.22))
+func artworkPalette(from colors: (accent: ArtworkAccent.RGB, average: ArtworkAccent.RGB)?) -> ArtworkPalette {
+    guard let colors else { return .fallback }
+    let base = Color(red: colors.accent.red, green: colors.accent.green, blue: colors.accent.blue)
+    let average = Color(red: colors.average.red, green: colors.average.green, blue: colors.average.blue)
+    return ArtworkPalette(accent: base, average: average, theme: DeckTheme(artwork: colors.accent))
 }
 
 @MainActor
@@ -126,10 +202,12 @@ final class ArtworkAccentStore: ObservableObject {
         let currentGeneration = generation
         palette = .fallback
         Task.detached(priority: .utility) {
-            let rgb = ArtworkAccent.rgb(for: artworkURL)
+            let colors = ArtworkAccent.colors(for: artworkURL)
             await MainActor.run {
-                let resolved = artworkPalette(from: rgb)
-                self.cache[artworkURL] = resolved
+                let resolved = artworkPalette(from: colors)
+                if colors != nil {
+                    self.cache[artworkURL] = resolved
+                }
                 guard self.generation == currentGeneration else { return }
                 self.palette = resolved
             }
@@ -154,8 +232,9 @@ struct GradientButtonStyle: ButtonStyle {
 }
 
 struct DeckButtonStyle: ButtonStyle {
+    @Environment(\.deckTheme) private var theme
     var accent = false
-    var accentColor: Color = .deckBrass
+    var accentColor: Color? = nil
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -163,8 +242,8 @@ struct DeckButtonStyle: ButtonStyle {
             .foregroundColor(accent ? .deckCharcoal : .deckBone)
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity)
-            .background(accent ? accentColor : Color.deckGraphite)
-            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.deckHairline, lineWidth: 1))
+            .background(accent ? (accentColor ?? theme.accent) : theme.surface)
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(theme.border, lineWidth: 1))
             .cornerRadius(7)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
     }
@@ -172,19 +251,20 @@ struct DeckButtonStyle: ButtonStyle {
 
 
 struct ReelView: View {
+    @Environment(\.deckTheme) private var theme
     var isSpinning: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var rotation = 0.0
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.deckHairline, lineWidth: 12)
-            Circle().stroke(Color.deckBrass.opacity(0.8), lineWidth: 2)
+            Circle().stroke(theme.border, lineWidth: 12)
+            Circle().stroke(theme.accent.opacity(0.8), lineWidth: 2)
             ForEach(0..<6, id: \.self) { index in
                 Capsule().fill(Color.deckBone.opacity(0.75)).frame(width: 3, height: 22)
                     .offset(y: -28).rotationEffect(.degrees(Double(index) * 60))
             }
-            Circle().fill(Color.deckBrass).frame(width: 13, height: 13)
+            Circle().fill(theme.accent).frame(width: 13, height: 13)
         }
         .rotationEffect(.degrees(rotation))
         .onChange(of: isSpinning) { spinning in

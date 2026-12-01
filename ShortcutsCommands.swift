@@ -16,13 +16,15 @@ struct PlaySongIntent: AppIntent {
 
         // Copy file data to a stable temp URL before importing
         let data = audioFile.data
-        let ext = audioFile.fileURL?.pathExtension ?? "mp3"
+        let filename = (audioFile.filename as NSString).lastPathComponent as NSString
+        let title = filename.deletingPathExtension
+        let ext = filename.pathExtension.isEmpty ? "mp3" : filename.pathExtension
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension(ext)
         try data.write(to: tempURL)
         defer { try? FileManager.default.removeItem(at: tempURL) }
-        guard let song = await library.importLocalSong(from: tempURL) else {
+        guard let song = await library.importLocalSong(from: tempURL, title: title) else {
             throw library.lastError ?? SongLibrary.LibraryError.importFailed
         }
         SessionModel.shared.addToSession(song)

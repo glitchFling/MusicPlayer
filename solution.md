@@ -1,49 +1,19 @@
 # MusicPlayer Build Architecture
 
-## Overview
-MusicPlayer is a SwiftUI iOS app. The "libs" (DeBlytes, FocusOnMe, BetterMusic,
-Suitcase, VirtualList) are compiled as **separate dynamic frameworks** embedded
-in the app bundle, rather than inlined into the app target.
+MusicPlayer is a SwiftUI app targeting iOS 17. The app compiles the root Swift sources and the shared queue source from PortableCore into a single target.
 
-## Framework Layout
-Each lib lives in its own Swift package under `Frameworks/`:
+## Build and verification
 
-```
-Frameworks/
-  Core/          Song.swift, SongLibrary.swift        (shared types)
-  DeBlytes/      DeBlytes.swift                        → depends on Core
-  FocusOnMe/     FocusOnMe.swift                       → no deps
-  BetterMusic/   BetterMusic.swift                     → no deps
-  Suitcase/      SuitcaseService.swift                 → no deps
-  VirtualList/   VirtualListStore.swift                → depends on Core
-```
+- `bash Scripts/generate-ios-project.sh` generates MusicPlayer.xcodeproj and copies the target sources and assets into MusicPlayerSrc.
+- GitHub Actions builds the Release device app, packages it as an unsigned IPA, and uploads it as a workflow artifact.
+- The simulator job runs the PortableCore tests, type-checks the default app and the optional add-on configuration, and builds the standalone packages for the iOS Simulator.
+- The generated scheme also includes MusicPlayerSmokeTests. CI installs the app on an available iPhone simulator, seeds a test library in the simulator data container, and runs the playlist and Clear All relaunch cases. The seed is separate from the app bundle. Check the simulator job result before treating a device artifact as runtime-tested.
+- On a Mac with Xcode and development signing configured, run `bash Scripts/build-ios.sh` with DEVELOPMENT_TEAM and PRODUCT_BUNDLE_IDENTIFIER set. The signed IPA goes to build/ios/MusicPlayer.ipa.
 
-- **Core** holds `Song` and `SongLibrary` because frameworks cannot depend on
-  the app target, and both DeBlytes and VirtualList reference `Song`.
-- All framework types are `public` so the app can import them.
-- The app target imports the frameworks via `import Core`, `import DeBlytes`,
-  etc.
+## Standalone packages
 
-## CI Build (`.github/workflows/ios-build-ipa.yml`)
-The workflow synthesizes an Xcode project from raw Swift files. Steps:
+Frameworks contains six iOS Swift packages. DeBlytes and VirtualList depend on Core, which provides their Song and SongLibrary types. BetterMusic, FocusOnMe, and Suitcase have no package dependencies. These packages build separately in CI. The iOS app does not link them because it has app-local versions of their sources.
 
-1. **Collect Swift sources** — copies app `.swift` files + assets into `MusicPlayerSrc/`.
-2. **Build lib frameworks** — runs `xcodebuild` on each `Frameworks/<lib>/Package.swift`
-   (Release, `generic/platform=iOS`), producing `.framework` bundles in
-   `DerivedData/Build/Products/Release-iphoneos/`.
-3. **Create Info.plist** — writes the app's `Info.plist`.
-4. **Create Xcode project** — hand-crafts `project.pbxproj` with:
-   - A `PBXFrameworksBuildPhase` linking all 6 frameworks.
-   - A `PBXCopyFilesBuildPhase` ("Embed Frameworks", `dstSubfolderSpec = 10`)
-     copying them into `MusicPlayer.app/Frameworks`.
-   - `FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(BUILT_PRODUCTS_DIR)")`.
-   - `LD_RUNPATH_SEARCH_PATHS` including `@executable_path/Frameworks`.
-5. **Build for iOS device** — `xcodebuild -configuration Release` (no `clean`,
-   which would wipe the frameworks from the shared DerivedData).
-6. **Package unsigned IPA** — zips `Payload/MusicPlayer.app`.
-7. **Upload artifact** / **publish release**.
+PortableCore is a separate Swift package for session logic and regression tests. The iOS app compiles its source directly.
 
-## Notes
-- iOS does not allow runtime `dlopen` of unsigned dylibs, so these are embedded
-  dynamic frameworks loaded at launch — the closest supported equivalent.
-- The app build must use `Release` to match the `Release-iphoneos` frameworks.
+The default app leaves the optional add-ons disconnected. MUSICPLAYER_ADDONS enables their integration for an opt-in build.

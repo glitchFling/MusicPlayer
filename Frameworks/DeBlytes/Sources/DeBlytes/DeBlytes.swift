@@ -6,6 +6,7 @@ import Foundation
 
 /// Partially loads large audio files so you can save RAM and GPU.
 /// Playback slider is disabled until fully downloaded.
+@MainActor
 public final class DeBlytesService: ObservableObject {
     public static let shared = DeBlytesService()
 
@@ -13,6 +14,7 @@ public final class DeBlytesService: ObservableObject {
     @Published public var downloadSpeedMBs: Float = 10.0 // 1-50 MB/s configurable
 
     private let fileManager = FileManager.default
+    private var cacheTasks: [UUID: UUID] = [:]
 
     /// Represents the download state of a cached audio file.
     struct CachedFile {
@@ -54,12 +56,14 @@ public final class DeBlytesService: ObservableObject {
     public func isFullyCached(_ songID: UUID) -> Bool {
         let cacheDir = cacheDirectory()
         let metaURL = cacheDir.appendingPathComponent("\(songID.uuidString).meta")
-        return loadMeta(metaURL)?.isComplete == true
+        let cacheURL = cacheDir.appendingPathComponent("\(songID.uuidString).cache")
+        return fileManager.fileExists(atPath: cacheURL.path) && loadMeta(metaURL)?.isComplete == true
     }
 
     public func clearCache() {
         let cacheDir = cacheDirectory()
         try? fileManager.removeItem(at: cacheDir)
+        cacheTasks.removeAll()
         cacheProgress.removeAll()
     }
 
@@ -74,45 +78,58 @@ public final class DeBlytesService: ObservableObject {
 
     private func startCaching(song: Song, cacheURL: URL, metaURL: URL) {
         let songID = song.id
-        guard cacheProgress[songID] == nil else { return } // Already caching
-
+        guard cacheTasks[songID] == nil else { return }
+        let token = UUID()
+        cacheTasks[songID] = token
         cacheProgress[songID] = 0
-        let bytesPerSecond = Int64(downloadSpeedMBs * 1024 * 1024)
+        let speed = downloadSpeedMBs.isFinite ? min(max(downloadSpeedMBs, 1), 50) : 10
+        let bytesPerSecond = Int(speed * 1024 * 1024)
+        let sourceURL = song.fileURL
+        let stagingURL = cacheURL.appendingPathExtension(token.uuidString + ".partial")
 
         Task.detached(priority: .background) {
+            let manager = FileManager.default
+            defer { try? manager.removeItem(at: stagingURL) }
             do {
-                let sourceData = try Data(contentsOf: song.fileURL)
-                let totalSize = sourceData.count
-                var offset = 0
+                let source = try FileHandle(forReadingFrom: sourceURL)
+                defer { try? source.close() }
+                let totalSize = try source.seekToEnd()
+                try source.seek(toOffset: 0)
+                try Data().write(to: stagingURL, options: .withoutOverwriting)
+                let destination = try FileHandle(forWritingTo: stagingURL)
+                defer { try? destination.close() }
 
-                // Stream write in chunks
-                let handle = try FileHandle(forWritingTo: cacheURL)
-                defer { try? handle.close() }
-
-                while offset < totalSize {
-                    let chunkSize = min(bytesPerSecond, Int64(totalSize - offset))
-                    let chunk = sourceData[offset..<offset + Int(chunkSize)]
-                    try handle.write(Data(chunk))
-                    offset += Int(chunkSize)
-
-                    let progress = offset
-                    await MainActor.run {
-                        self.cacheProgress[songID] = Double(progress) / Double(totalSize)
+                var written: UInt64 = 0
+                while let chunk = try source.read(upToCount: bytesPerSecond), !chunk.isEmpty {
+                    try destination.write(contentsOf: chunk)
+                    written += UInt64(chunk.count)
+                    let fraction = Double(written) / Double(max(totalSize, 1))
+                    let stillActive = await MainActor.run {
+                        guard self.cacheTasks[songID] == token else { return false }
+                        self.cacheProgress[songID] = min(fraction, 1)
+                        return true
                     }
-
-                    // Rate limit: sleep 1 second between chunks
-                    if offset < totalSize {
+                    guard stillActive else { return }
+                    if written < totalSize {
                         try await Task.sleep(nanoseconds: 1_000_000_000)
                     }
                 }
 
-                // Write metadata
-                let meta = CacheMeta(id: songID, isComplete: true, totalSize: UInt64(totalSize))
-                if let metaData = try? JSONEncoder().encode(meta) {
-                    try? metaData.write(to: metaURL)
+                try destination.close()
+                let metaData = try JSONEncoder().encode(CacheMeta(id: songID, isComplete: true, totalSize: written))
+                try await MainActor.run {
+                    guard self.cacheTasks[songID] == token else { return }
+                    if manager.fileExists(atPath: metaURL.path) { try manager.removeItem(at: metaURL) }
+                    if manager.fileExists(atPath: cacheURL.path) { try manager.removeItem(at: cacheURL) }
+                    try manager.moveItem(at: stagingURL, to: cacheURL)
+                    try metaData.write(to: metaURL, options: .atomic)
+                    self.cacheTasks.removeValue(forKey: songID)
+                    self.cacheProgress[songID] = 1
                 }
             } catch {
                 await MainActor.run {
+                    guard self.cacheTasks[songID] == token else { return }
+                    self.cacheTasks.removeValue(forKey: songID)
                     self.cacheProgress.removeValue(forKey: songID)
                 }
             }

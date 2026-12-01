@@ -1,28 +1,80 @@
+import ImageIO
 import SwiftUI
 import UIKit
 
 struct ArtworkView: View {
+    @Environment(\.deckTheme) private var theme
+    @Environment(\.displayScale) private var displayScale
+    @State private var loadedArtwork: (request: ThumbnailRequest, image: UIImage)?
+
     let url: URL?
     let size: CGFloat
     var glow: ArtworkGlowStyle = .idleThumbnail
-    var tint: Color = .deckBrass
+    var tint: Color? = nil
+
+    private struct ThumbnailRequest: Equatable, Sendable {
+        let url: URL
+        let pixelSize: Int
+
+        var cacheKey: NSString { "\(pixelSize):\(url.absoluteString)" as NSString }
+    }
+
+    @MainActor
+    private static let thumbnails: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 16 * 1024 * 1024
+        return cache
+    }()
+
+    private var request: ThumbnailRequest? {
+        guard let url else { return nil }
+        return ThumbnailRequest(url: url, pixelSize: max(1, Int((size * displayScale).rounded(.up))))
+    }
 
     var body: some View {
         Group {
-            if let url, let image = UIImage(contentsOfFile: url.path) {
-                Image(uiImage: image).resizable().scaledToFill()
+            if let loadedArtwork, loadedArtwork.request == request {
+                Image(uiImage: loadedArtwork.image).resizable().scaledToFill()
             } else {
-                Image(systemName: "music.note").font(.system(size: size * 0.32)).foregroundColor(.deckBrass)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.deckGraphite)
+                Image(systemName: "music.note").font(.system(size: size * 0.32)).foregroundColor(theme.accent)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.surface)
             }
         }
         .frame(width: size, height: size)
-        .modifier(ArtworkGlow(tint: tint, style: glow))
+        .modifier(ArtworkGlow(tint: tint ?? theme.accent, style: glow))
         .accessibilityHidden(true)
+        .task(id: request) { await loadThumbnail() }
+    }
+
+    @MainActor
+    private func loadThumbnail() async {
+        guard let request else {
+            loadedArtwork = nil
+            return
+        }
+        if let cached = Self.thumbnails.object(forKey: request.cacheKey) {
+            loadedArtwork = (request, cached)
+            return
+        }
+        let decoded = await Task.detached(priority: .utility) {
+            guard let source = CGImageSourceCreateWithURL(request.url as CFURL, nil) else { return nil as CGImage? }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: request.pixelSize
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }.value
+        guard !Task.isCancelled, let decoded else { return }
+        let image = UIImage(cgImage: decoded)
+        Self.thumbnails.setObject(image, forKey: request.cacheKey, cost: decoded.bytesPerRow * decoded.height)
+        loadedArtwork = (request, image)
     }
 }
 
 struct NowPlayingAtmosphere: View {
+    @Environment(\.deckTheme) private var theme
     let primary: Color
     let secondary: Color
 
@@ -31,7 +83,7 @@ struct NowPlayingAtmosphere: View {
             let width = proxy.size.width
 
             ZStack {
-                Color.deckCharcoal
+                theme.background
 
                 LinearGradient(
                     stops: [
@@ -67,8 +119,8 @@ struct NowPlayingAtmosphere: View {
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0.54),
-                        .init(color: .deckCharcoal.opacity(0.76), location: 0.83),
-                        .init(color: .deckCharcoal, location: 1)
+                        .init(color: theme.background.opacity(0.76), location: 0.83),
+                        .init(color: theme.background, location: 1)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -88,6 +140,21 @@ enum ArtworkGlowStyle {
     case idleThumbnail
 
     var isCover: Bool { self == .cover }
+
+    var haloPadding: CGFloat {
+        switch self {
+        case .cover, .playingThumbnail: -4
+        case .pausedThumbnail, .idleThumbnail: 1
+        }
+    }
+
+    var haloRadius: CGFloat {
+        switch self {
+        case .cover: 22
+        case .playingThumbnail: 7
+        case .pausedThumbnail, .idleThumbnail: 5
+        }
+    }
 
     var haloOpacity: Double {
         switch self {
@@ -109,6 +176,7 @@ enum ArtworkGlowStyle {
 }
 
 private struct ArtworkGlow: ViewModifier {
+    @Environment(\.deckTheme) private var theme
     let tint: Color
     let style: ArtworkGlowStyle
 
@@ -123,15 +191,15 @@ private struct ArtworkGlow: ViewModifier {
                 if style != .idleThumbnail {
                     shape
                         .fill(tint.opacity(style.haloOpacity))
-                        .padding(style.isCover ? -4 : 1)
-                        .blur(radius: style.isCover ? 22 : 5)
+                        .padding(style.haloPadding)
+                        .blur(radius: style.haloRadius)
                         .offset(y: style.isCover ? 8 : 1)
                         .allowsHitTesting(false)
                 }
             }
             .overlay {
                 if style == .idleThumbnail {
-                    shape.strokeBorder(Color.deckHairline, lineWidth: 1)
+                    shape.strokeBorder(theme.border, lineWidth: 1)
                 } else {
                     shape.strokeBorder(
                         LinearGradient(
@@ -143,7 +211,7 @@ private struct ArtworkGlow: ViewModifier {
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: style == .playingThumbnail ? 1.5 : 1
+                        lineWidth: style == .playingThumbnail ? 2.5 : 1
                     )
                 }
             }

@@ -72,10 +72,11 @@ final class AspaltVision {
         }
         guard let tiny = rendered.cgImage,
             let data = tiny.dataProvider?.data,
-            let byte = (data as NSData).bytes.assumingMemoryBound(to: UInt8.self) else {
+            CFDataGetLength(data) >= 3 else {
             return "unknown tone"
         }
 
+        let byte = (data as NSData).bytes.assumingMemoryBound(to: UInt8.self)
         let r = CGFloat(byte[0]) / 255
         let g = CGFloat(byte[1]) / 255
         let b = CGFloat(byte[2]) / 255

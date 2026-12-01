@@ -1,8 +1,10 @@
 import SwiftUI
 
 struct SettingsView: View {
+    @Environment(\.deckTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var showingUpdates = false
+    @AppStorage(DeckTheme.syncPreference) private var syncWithArtwork = false
 #if MUSICPLAYER_ADDONS
     @AppStorage("virtuallist_enabled") private var virtualListEnabled = false
     @AppStorage("bettermusic_enabled") private var betterMusicEnabled = false
@@ -17,8 +19,15 @@ struct SettingsView: View {
 
     var body: some View {
         ZStack {
-            Color.deckCharcoal.ignoresSafeArea()
+            theme.background.ignoresSafeArea()
             List {
+                Section("Theme") {
+                    Toggle("Sync With Artwork", isOn: $syncWithArtwork)
+                        .foregroundStyle(Color.deckBone)
+                        .tint(theme.accent)
+                        .listRowBackground(theme.surface)
+                        .accessibilityIdentifier("sync-with-artwork")
+                }
                 Section {
                     Button { showingUpdates = true } label: {
                         HStack {
@@ -29,7 +38,15 @@ struct SettingsView: View {
                         }
                     }
                     .foregroundColor(.deckBone)
-                    .listRowBackground(Color.deckGraphite)
+                    .listRowBackground(theme.surface)
+
+                    NavigationLink {
+                        BackupView()
+                    } label: {
+                        Label("Backup", systemImage: "externaldrive")
+                    }
+                    .foregroundColor(.deckBone)
+                    .listRowBackground(theme.surface)
                 } header: {
                     Text("SYSTEM")
                 }
@@ -44,9 +61,9 @@ struct SettingsView: View {
                                 .foregroundColor(.deckBone.opacity(0.6))
                         }
                     }
-                    .tint(.deckBrass)
+                    .tint(theme.accent)
                     .foregroundColor(.deckBone)
-                    .listRowBackground(Color.deckGraphite)
+                    .listRowBackground(theme.surface)
                     .onChange(of: virtualListEnabled) { newValue in
                         VirtualListStore.shared.isEnabled = newValue
                     }
@@ -58,9 +75,9 @@ struct SettingsView: View {
                                 .foregroundColor(.deckBone.opacity(0.6))
                         }
                     }
-                    .tint(.deckBrass)
+                    .tint(theme.accent)
                     .foregroundColor(.deckBone)
-                    .listRowBackground(Color.deckGraphite)
+                    .listRowBackground(theme.surface)
                     .onChange(of: betterMusicEnabled) { BetterMusicProcessor.shared.isEnabled = $0 }
                     NavigationLink {
                         VolumeWarningView()
@@ -74,8 +91,8 @@ struct SettingsView: View {
                                             .font(.system(size: 9, weight: .bold, design: .monospaced))
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
-                                            .background(Color.deckBrass.opacity(0.3))
-                                            .foregroundColor(.deckBrass)
+                                            .background(theme.accent.opacity(0.3))
+                                            .foregroundColor(theme.accent)
                                             .clipShape(Capsule())
                                     }
                                 }
@@ -89,7 +106,7 @@ struct SettingsView: View {
                         }
                     }
                     .foregroundColor(.deckBone)
-                    .listRowBackground(Color.deckGraphite)
+                    .listRowBackground(theme.surface)
                     Toggle(isOn: $deblytesEnabled) {
                         VStack(alignment: .leading, spacing: 4) {
                             Label("DeBlytes", systemImage: "memorychip")
@@ -98,9 +115,9 @@ struct SettingsView: View {
                                 .foregroundColor(.deckBone.opacity(0.6))
                         }
                     }
-                    .tint(.deckBrass)
+                    .tint(theme.accent)
                     .foregroundColor(.deckBone)
-                    .listRowBackground(Color.deckGraphite)
+                    .listRowBackground(theme.surface)
                     .onChange(of: deblytesEnabled) { DeBlytesService.shared.isEnabled = $0 }
                     if deblytesEnabled {
                         VStack(alignment: .leading, spacing: 4) {
@@ -111,10 +128,10 @@ struct SettingsView: View {
                                 Spacer()
                             }
                             Slider(value: $deblytesSpeed, in: 1...50, step: 1)
-                                .tint(.deckBrass)
+                                .tint(theme.accent)
                                 .onChange(of: deblytesSpeed) { DeBlytesService.shared.downloadSpeedMBs = Float($0) }
                         }
-                        .listRowBackground(Color.deckGraphite)
+                        .listRowBackground(theme.surface)
                     }
                     Toggle(isOn: $focusOnMeEnabled) {
                         VStack(alignment: .leading, spacing: 4) {
@@ -124,9 +141,9 @@ struct SettingsView: View {
                                 .foregroundColor(.deckBone.opacity(0.6))
                         }
                     }
-                    .tint(.deckBrass)
+                    .tint(theme.accent)
                     .foregroundColor(.deckBone)
-                    .listRowBackground(Color.deckGraphite)
+                    .listRowBackground(theme.surface)
                     .onChange(of: focusOnMeEnabled) { FocusOnMeService.shared.isEnabled = $0 }
                 } header: {
                     Text("APPLICATIONS")
@@ -144,9 +161,9 @@ struct SettingsView: View {
                                 .foregroundColor(.deckBone.opacity(0.6))
                         }
                     }
-                    .tint(.deckBrass)
+                    .tint(theme.accent)
                     .foregroundColor(.deckBone)
-                    .listRowBackground(Color.deckGraphite)
+                    .listRowBackground(theme.surface)
                     if telemetry.isEnabled {
                         Button(role: .destructive) {
                             telemetry.clearAllLogs()
@@ -154,7 +171,7 @@ struct SettingsView: View {
                             Label("Delete All Logs", systemImage: "trash")
                         }
                         .foregroundColor(.deckBone)
-                        .listRowBackground(Color.deckGraphite)
+                        .listRowBackground(theme.surface)
                     }
                 } header: {
                     Text("TELEMETRY ASPALT")
@@ -166,7 +183,7 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .foregroundColor(.deckBone)
-            .tint(.deckBrass)
+            .tint(theme.accent)
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
@@ -174,7 +191,7 @@ struct SettingsView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("DONE") { dismiss() }
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundColor(.deckBrass)
+                    .foregroundColor(theme.accent)
             }
         }
         .sheet(isPresented: $showingUpdates) {
@@ -184,10 +201,12 @@ struct SettingsView: View {
 }
 
 struct UpdatesView: View {
+    @Environment(\.deckTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var isWorking = false
     @State private var errorMessage: String?
     @State private var download: DownloadedIPA?
+    @State private var downloadTask: Task<Void, Never>?
 
     private var appVersion: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -197,7 +216,7 @@ struct UpdatesView: View {
 
     var body: some View {
         ZStack {
-            Color.deckCharcoal.ignoresSafeArea()
+            theme.background.ignoresSafeArea()
             List {
                 Section {
                     HStack {
@@ -205,24 +224,25 @@ struct UpdatesView: View {
                         Spacer()
                         Text(appVersion).foregroundColor(.deckBone.opacity(0.6))
                     }
-                    .listRowBackground(Color.deckGraphite)
+                    .listRowBackground(theme.surface)
                 } header: {
                     Text("THIS DEVICE")
                 }
 
                 Section {
                     Button {
-                        Task { await getLatestIPA() }
+                        guard downloadTask == nil else { return }
+                        downloadTask = Task { await getLatestIPA() }
                     } label: {
                         HStack {
                             Label("Get Latest IPA", systemImage: "arrow.down.circle.fill")
                             Spacer()
-                            if isWorking { ProgressView().tint(.deckBrass) }
+                            if isWorking { ProgressView().tint(theme.accent) }
                         }
                     }
                     .disabled(isWorking)
                     .foregroundColor(.deckBone)
-                    .listRowBackground(Color.deckGraphite)
+                    .listRowBackground(theme.surface)
                 } header: {
                     Text("UPDATES")
                 } footer: {
@@ -232,7 +252,7 @@ struct UpdatesView: View {
             }
             .scrollContentBackground(.hidden)
             .foregroundColor(.deckBone)
-            .tint(.deckBrass)
+            .tint(theme.accent)
         }
         .navigationTitle("Updates")
         .navigationBarTitleDisplayMode(.inline)
@@ -240,7 +260,7 @@ struct UpdatesView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("DONE") { dismiss() }
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundColor(.deckBrass)
+                    .foregroundColor(theme.accent)
             }
         }
         .alert("Update unavailable", isPresented: Binding(
@@ -258,6 +278,7 @@ struct UpdatesView: View {
             }
         }
         .onDisappear {
+            downloadTask?.cancel()
             if let url = download?.url { try? FileManager.default.removeItem(at: url) }
             download = nil
         }
@@ -266,13 +287,21 @@ struct UpdatesView: View {
     private func getLatestIPA() async {
         guard !isWorking else { return }
         isWorking = true
-        defer { isWorking = false }
+        defer {
+            isWorking = false
+            downloadTask = nil
+        }
         do {
-            download = try await UpdateService.downloadLatestIPA()
+            let item = try await UpdateService.downloadLatestIPA()
+            guard !Task.isCancelled else {
+                try? FileManager.default.removeItem(at: item.url)
+                return
+            }
+            download = item
         } catch let error as UpdateService.UpdateError {
-            errorMessage = error.localizedDescription
+            if !Task.isCancelled { errorMessage = error.localizedDescription }
         } catch {
-            errorMessage = UpdateService.UpdateError.downloadFailed.localizedDescription
+            if !Task.isCancelled { errorMessage = UpdateService.UpdateError.downloadFailed.localizedDescription }
         }
     }
 }
