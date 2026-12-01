@@ -15,10 +15,10 @@ final class MusicPlayerSmokeTests: XCTestCase {
         let fixtures = app.staticTexts["Smoke Import Fixtures"].firstMatch
         if !fixtures.waitForExistence(timeout: 3) {
             let browse = app.buttons["Browse"].firstMatch
-            if browse.exists { browse.tap() }
-            let onMyIPhone = app.staticTexts["On My iPhone"].firstMatch
+            if browse.waitForExistence(timeout: 5) { browse.tap() }
+            let onMyIPhone = app.descendants(matching: .any)["On My iPhone"].firstMatch
             if onMyIPhone.waitForExistence(timeout: 5) { onMyIPhone.tap() }
-            let appFolder = app.staticTexts["MusicPlayer"].firstMatch
+            let appFolder = app.collectionViews.descendants(matching: .any)["MusicPlayer"].firstMatch
             if appFolder.waitForExistence(timeout: 5) { appFolder.tap() }
         }
         XCTAssertTrue(fixtures.waitForExistence(timeout: 5), app.debugDescription)
