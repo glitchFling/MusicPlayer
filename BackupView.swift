@@ -139,14 +139,6 @@ private struct MusicPlayerBackup: Codable, Sendable {
     }
 }
 
-private extension SuperPresetSong {
-    var hasSafeFileExtension: Bool {
-        fileExtension.utf8.allSatisfy { byte in
-            (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
-        }
-    }
-}
-
 private struct BackupDocument: FileDocument {
     static let readableContentTypes: [UTType] = [.musicPlayerBackup]
     let data: Data
