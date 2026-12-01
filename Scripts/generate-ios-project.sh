@@ -110,7 +110,7 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
   AA000050 = {isa = PBXBuildFile; fileRef = BB000050; };
   AA000051 = {isa = PBXBuildFile; fileRef = BB000051; };
   AA000052 = {isa = PBXBuildFile; fileRef = BB000052; };
-  AA000052 = {isa = PBXBuildFile; fileRef = BB000052; };
+  AA000053 = {isa = PBXBuildFile; fileRef = BB000053; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -143,7 +143,7 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
   BB000050 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupView.swift; sourceTree = "<group>"; };
   BB000051 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistView.swift; sourceTree = "<group>"; };
   BB000052 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoritesStore.swift; sourceTree = "<group>"; };
-  BB000052 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/iOSSmoke/MusicPlayerSmokeTests.swift; sourceTree = "<group>"; };
+  BB000053 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/iOSSmoke/MusicPlayerSmokeTests.swift; sourceTree = "<group>"; };
   CC000002 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = MusicPlayerSmokeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -171,7 +171,7 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
 /* Begin PBXGroup section */
   EE000001 = {
     isa = PBXGroup;
-    children = (EE000002, EE000003, BB000052);
+    children = (EE000002, EE000003, BB000053);
     sourceTree = "<group>";
   };
   EE000002 = {
@@ -267,7 +267,7 @@ cat > MusicPlayer.xcodeproj/project.pbxproj << 'PBXEOF'
   FF000005 = {
     isa = PBXSourcesBuildPhase;
     buildActionMask = 2147483647;
-    files = (AA000052);
+    files = (AA000053);
     runOnlyForDeploymentPostprocessing = 0;
   };
 /* End PBXSourcesBuildPhase section */
