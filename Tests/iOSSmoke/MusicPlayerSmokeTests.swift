@@ -5,6 +5,43 @@ final class MusicPlayerSmokeTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testMixedImportSummarizesRejectedFiles() {
+        let app = XCUIApplication()
+        app.launch()
+        let importMusic = app.buttons["IMPORT MUSIC"]
+        XCTAssertTrue(importMusic.waitForExistence(timeout: 5))
+        importMusic.tap()
+
+        let fixtures = app.staticTexts["Smoke Import Fixtures"].firstMatch
+        if !fixtures.waitForExistence(timeout: 3) {
+            let browse = app.buttons["Browse"].firstMatch
+            if browse.exists { browse.tap() }
+            let onMyIPhone = app.staticTexts["On My iPhone"].firstMatch
+            if onMyIPhone.waitForExistence(timeout: 5) { onMyIPhone.tap() }
+            let appFolder = app.staticTexts["MusicPlayer"].firstMatch
+            if appFolder.waitForExistence(timeout: 5) { appFolder.tap() }
+        }
+        XCTAssertTrue(fixtures.waitForExistence(timeout: 5), app.debugDescription)
+        fixtures.tap()
+        app.buttons["More"].firstMatch.tap()
+        app.buttons["Select"].firstMatch.tap()
+        for title in ["Valid Import", "Broken One", "Broken Two"] {
+            let file = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            XCTAssertTrue(file.waitForExistence(timeout: 5))
+            file.tap()
+        }
+        app.buttons["Open"].firstMatch.tap()
+
+        XCTAssertTrue(app.navigationBars["Files not imported"].waitForExistence(timeout: 10))
+        for filename in ["Broken One.wav", "Broken Two.wav"] {
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", filename)).firstMatch.exists)
+        }
+        app.navigationBars["Files not imported"].buttons["Done"].tap()
+        let imported = app.staticTexts["Valid Import"].firstMatch
+        if !imported.waitForExistence(timeout: 3) { app.swipeUp() }
+        XCTAssertTrue(imported.waitForExistence(timeout: 5))
+    }
+
     func testClearAllDataRemovesSeededLibrary() {
         let app = XCUIApplication()
         app.launch()
