@@ -5,12 +5,14 @@ import UIKit
 struct ArtworkView: View {
     @Environment(\.deckTheme) private var theme
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var loadedArtwork: (request: ThumbnailRequest, image: UIImage)?
 
     let url: URL?
     let size: CGFloat
     var glow: ArtworkGlowStyle = .idleThumbnail
     var tint: Color? = nil
+    var topCropWidth: CGFloat? = nil
 
     private struct ThumbnailRequest: Equatable, Sendable {
         let url: URL
@@ -28,19 +30,23 @@ struct ArtworkView: View {
 
     private var request: ThumbnailRequest? {
         guard let url else { return nil }
-        return ThumbnailRequest(url: url, pixelSize: max(1, Int((size * displayScale).rounded(.up))))
+        let longestSide = max(size, topCropWidth ?? size)
+        return ThumbnailRequest(url: url, pixelSize: max(1, Int((longestSide * displayScale).rounded(.up))))
     }
 
     var body: some View {
+        let hasArtwork = loadedArtwork?.request == request && loadedArtwork != nil
         Group {
             if let loadedArtwork, loadedArtwork.request == request {
                 Image(uiImage: loadedArtwork.image).resizable().scaledToFill()
+                    .transition(.opacity)
             } else {
                 Image(systemName: "music.note").font(.system(size: size * 0.32)).foregroundColor(theme.accent)
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.surface)
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: topCropWidth ?? size, height: size, alignment: topCropWidth == nil ? .center : .top)
+        .animation(topCropWidth != nil && !reduceMotion ? .easeInOut(duration: 0.35) : nil, value: hasArtwork)
         .modifier(ArtworkGlow(tint: tint ?? theme.accent, style: glow))
         .accessibilityHidden(true)
         .task(id: request) { await loadThumbnail() }
@@ -75,31 +81,63 @@ struct ArtworkView: View {
 
 struct NowPlayingAtmosphere: View {
     @Environment(\.deckTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let primary: Color
     let secondary: Color
 
     var body: some View {
-        GeometryReader { proxy in
+        let colors = WallpaperColors(
+            primary: primary,
+            secondary: secondary,
+            background: theme.background,
+            isArtworkDerived: theme.isArtworkDerived
+        )
+
+        ZStack {
+            wallpaper(colors)
+                .id(colors)
+                .transition(.opacity)
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: colors)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private struct WallpaperColors: Hashable {
+        let primary: Color
+        let secondary: Color
+        let background: Color
+        let isArtworkDerived: Bool
+    }
+
+    private func wallpaper(_ colors: WallpaperColors) -> some View {
+        let primary = colors.primary
+        let secondary = colors.secondary
+        let background = colors.background
+        let isArtworkDerived = colors.isArtworkDerived
+
+        return GeometryReader { proxy in
             let width = proxy.size.width
 
             ZStack {
-                theme.background
+                background
 
                 LinearGradient(
                     stops: [
-                        .init(color: primary.opacity(0.17), location: 0),
-                        .init(color: primary.opacity(0.08), location: 0.36),
-                        .init(color: .clear, location: 0.78)
+                        .init(color: primary.opacity(isArtworkDerived ? 0.32 : 0.17), location: 0),
+                        .init(color: primary.opacity(isArtworkDerived ? 0.20 : 0.08), location: 0.36),
+                        .init(color: .clear, location: isArtworkDerived ? 0.90 : 0.78)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
 
                 RadialGradient(
-                    colors: [primary.opacity(0.44), .clear],
+                    colors: [primary.opacity(isArtworkDerived ? 0.58 : 0.44), .clear],
                     center: UnitPoint(x: 0.05, y: 0.06),
                     startRadius: 0,
-                    endRadius: width * 0.80
+                    endRadius: width * (isArtworkDerived ? 1.05 : 0.80)
                 )
 
                 RadialGradient(
@@ -119,17 +157,14 @@ struct NowPlayingAtmosphere: View {
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0.54),
-                        .init(color: theme.background.opacity(0.76), location: 0.83),
-                        .init(color: theme.background, location: 1)
+                        .init(color: background.opacity(0.76), location: 0.83),
+                        .init(color: background, location: 1)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
             }
         }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 

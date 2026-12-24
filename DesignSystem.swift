@@ -26,8 +26,8 @@ struct DeckTheme {
         }
 
         accent = tint(base: 0.57, strength: 0.38)
-        background = tint(base: 0.07, strength: 0.13)
-        surface = tint(base: 0.12, strength: 0.19)
+        background = tint(base: 0.055, strength: 0.24)
+        surface = tint(base: 0.10, strength: 0.25)
         border = tint(base: 0.21, strength: 0.22)
         isArtworkDerived = true
     }
@@ -129,7 +129,10 @@ enum ArtworkAccent {
         }
         guard rendered else { return nil }
 
-        var candidates: [(score: Double, red: Double, green: Double, blue: Double)] = []
+        // Group nearby shades and weight their coverage by visible area.
+        var buckets = [(red: Double, green: Double, blue: Double, alpha: Double)](
+            repeating: (0, 0, 0, 0), count: 16 * 16 * 16
+        )
         var totalRed = 0.0
         var totalGreen = 0.0
         var totalBlue = 0.0
@@ -137,31 +140,26 @@ enum ArtworkAccent {
         for index in stride(from: 0, to: pixels.count, by: 4) {
             let alpha = Double(pixels[index + 3])
             guard alpha > 0 else { continue }
-            totalRed += Double(pixels[index])
-            totalGreen += Double(pixels[index + 1])
-            totalBlue += Double(pixels[index + 2])
+            let red = Double(pixels[index])
+            let green = Double(pixels[index + 1])
+            let blue = Double(pixels[index + 2])
+            totalRed += red
+            totalGreen += green
+            totalBlue += blue
             totalAlpha += alpha
-            let red = Double(pixels[index]) / alpha
-            let green = Double(pixels[index + 1]) / alpha
-            let blue = Double(pixels[index + 2]) / alpha
-            let maximum = max(red, green, blue)
-            let minimum = min(red, green, blue)
-            let saturation = maximum == 0 ? 0 : (maximum - minimum) / maximum
-            let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
-            guard saturation >= 0.18, luminance >= 0.12, luminance <= 0.78 else { continue }
-            let score = saturation * 0.7 + (1 - abs(luminance - 0.42)) * 0.3
-            candidates.append((score, red, green, blue))
+            let redBin = min(Int(red / alpha * 16), 15)
+            let greenBin = min(Int(green / alpha * 16), 15)
+            let blueBin = min(Int(blue / alpha * 16), 15)
+            let bucket = (redBin * 16 + greenBin) * 16 + blueBin
+            buckets[bucket].red += red
+            buckets[bucket].green += green
+            buckets[bucket].blue += blue
+            buckets[bucket].alpha += alpha
         }
-        guard totalAlpha > 0 else { return nil }
+        guard totalAlpha > 0, let dominant = buckets.max(by: { $0.alpha < $1.alpha }) else { return nil }
         let average = (totalRed / totalAlpha, totalGreen / totalAlpha, totalBlue / totalAlpha)
-        guard !candidates.isEmpty else { return (average, average) }
-        candidates.sort { $0.score > $1.score }
-        let sample = candidates.prefix(max(1, candidates.count / 12))
-        let count = Double(sample.count)
-        let red = sample.reduce(0) { $0 + $1.red } / count
-        let green = sample.reduce(0) { $0 + $1.green } / count
-        let blue = sample.reduce(0) { $0 + $1.blue } / count
-        return ((red, green, blue), average)
+        let accent = (dominant.red / dominant.alpha, dominant.green / dominant.alpha, dominant.blue / dominant.alpha)
+        return (accent, average)
     }
 }
 
@@ -177,9 +175,10 @@ extension ArtworkPalette {
 
 func artworkPalette(from colors: (accent: ArtworkAccent.RGB, average: ArtworkAccent.RGB)?) -> ArtworkPalette {
     guard let colors else { return .fallback }
-    let base = Color(red: colors.accent.red, green: colors.accent.green, blue: colors.accent.blue)
+    let tint = colors.accent
+    let base = Color(red: tint.red, green: tint.green, blue: tint.blue)
     let average = Color(red: colors.average.red, green: colors.average.green, blue: colors.average.blue)
-    return ArtworkPalette(accent: base, average: average, theme: DeckTheme(artwork: colors.accent))
+    return ArtworkPalette(accent: base, average: average, theme: DeckTheme(artwork: tint))
 }
 
 @MainActor
@@ -200,7 +199,6 @@ final class ArtworkAccentStore: ObservableObject {
             return
         }
         let currentGeneration = generation
-        palette = .fallback
         Task.detached(priority: .utility) {
             let colors = ArtworkAccent.colors(for: artworkURL)
             await MainActor.run {

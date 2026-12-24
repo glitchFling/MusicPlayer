@@ -32,6 +32,9 @@ struct ContentView: View {
     @StateObject private var artworkAccent = ArtworkAccentStore()
     @StateObject private var favorites = FavoritesStore()
     @AppStorage(DeckTheme.syncPreference) private var syncWithArtwork = false
+#if DEBUG
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+#endif
     @ObservedObject private var library = SongLibrary.shared
     @ObservedObject private var session = SessionModel.shared
 #if MUSICPLAYER_ADDONS
@@ -610,7 +613,7 @@ struct ContentView: View {
             let hasAccess = presetURL.startAccessingSecurityScopedResource()
             defer { if hasAccess { presetURL.stopAccessingSecurityScopedResource() } }
             let preset = try PresetStore.shared.loadExternalPreset(from: presetURL)
-            speed = min(max(preset.speed, 0.5), 2)
+            speed = min(max(preset.speed, 0.10), 2)
             reverbAmount = min(max(preset.reverb, 0), 100)
         } catch {
             library.lastError = .importFailed
@@ -675,6 +678,39 @@ struct ContentView: View {
 
         }
     }
+
+#if DEBUG
+    private func sessionArtworkBanner(for song: Song) -> some View {
+        let showsArtwork = isPlaying && player.currentSong?.id == song.id
+        return GeometryReader { geometry in
+            if showsArtwork {
+                ArtworkView(url: song.artworkURL, size: 59.5, topCropWidth: geometry.size.width)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 7)
+                            .fill(
+                                LinearGradient(
+                                    colors: [.black.opacity(0.85), .black.opacity(0.48)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                    }
+                    .mask {
+                        LinearGradient(
+                            colors: [.clear, .white],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
+                    .frame(maxHeight: .infinity)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: showsArtwork)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+#endif
 
     private var trackInfo: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -757,23 +793,35 @@ struct ContentView: View {
                                     tint: artworkAccent.color
                                 )
                             }
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 4) {
-                                    Text(song.title).lineLimit(1)
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 4) {
+                                        Text(song.title).lineLimit(1)
 #if MUSICPLAYER_ADDONS
-                                    if VolumeWarningService.shared.isEnabled && VolumeWarningService.shared.isLoud(song.id) {
-                                        Image(systemName: "exclamationmark.triangle.fill")
-                                            .font(.system(size: 11))
-                                            .foregroundColor(.red)
-                                    }
+                                        if VolumeWarningService.shared.isEnabled && VolumeWarningService.shared.isLoud(song.id) {
+                                            Image(systemName: "exclamationmark.triangle.fill")
+                                                .font(.system(size: 11))
+                                                .foregroundColor(.red)
+                                        }
 #endif
+                                    }
+                                    if let artist = song.artist, !artist.isEmpty {
+                                        Text(artist).font(.system(size: 10, design: .monospaced)).foregroundColor(.deckBone.opacity(0.55)).lineLimit(1)
+                                    }
                                 }
-                                if let artist = song.artist, !artist.isEmpty {
-                                    Text(artist).font(.system(size: 10, design: .monospaced)).foregroundColor(.deckBone.opacity(0.55)).lineLimit(1)
+                                Spacer()
+                                if player.currentSong?.id == song.id {
+                                    Text(isPlaying ? "PLAYING" : "READY")
+                                        .font(.system(size: 10, design: .monospaced))
                                 }
                             }
-                            Spacer()
-                            if player.currentSong?.id == song.id { Text(isPlaying ? "PLAYING" : "READY").font(.system(size: 10, design: .monospaced)) }
+#if DEBUG
+                            .padding(.trailing, 6)
+                            .background {
+                                sessionArtworkBanner(for: song)
+                                    .padding(.leading, -10)
+                            }
+#endif
                         }
                     }
                     .foregroundColor(.deckBone)

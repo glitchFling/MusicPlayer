@@ -40,7 +40,7 @@ jobs:
           xcodebuild \
             -project MusicPlayer.xcodeproj \
             -scheme MusicPlayer \
-            -configuration Release \
+            -configuration Debug \
             -destination "generic/platform=iOS" \
             -derivedDataPath "$PWD/DerivedData" \
             MARKETING_VERSION="${APP_VERSION#v}" \
@@ -52,7 +52,7 @@ jobs:
       - name: Package unsigned IPA from device .app
         id: package_ipa
         run: |
-          APP_PATH="$PWD/DerivedData/Build/Products/Release-iphoneos/MusicPlayer.app"
+          APP_PATH="$PWD/DerivedData/Build/Products/Debug-iphoneos/MusicPlayer.app"
           test -f "$APP_PATH/Info.plist"
 
           mkdir -p Payload
@@ -66,7 +66,7 @@ jobs:
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MusicPlayer.unsigned.ipa
+          name: MusicPlayer.debug.unsigned.ipa
           path: ${{ steps.package_ipa.outputs.ipa_path }}
           retention-days: 7
 

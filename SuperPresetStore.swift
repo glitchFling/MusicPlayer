@@ -196,7 +196,7 @@ final class SuperPresetStore: ObservableObject {
 
         applied = true
         session.replaceAll(with: restoredSongs)
-        speed = min(max(preset.speed, 0.5), 2)
+        speed = min(max(preset.speed, 0.10), 2)
         reverb = min(max(preset.reverb, 0), 100)
 
         if savedTrack != nil, preset.currentTime > 0 {

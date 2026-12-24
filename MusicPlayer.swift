@@ -33,6 +33,7 @@ final class MusicPlayer: ObservableObject {
     private let audioEngine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
     private let varispeed = AVAudioUnitVarispeed()
+    private let lowSpeedVarispeed = AVAudioUnitVarispeed()
     private let reverb = AVAudioUnitReverb()
     private var audioFile: AVAudioFile?
     private var observers: [NSObjectProtocol] = []
@@ -70,9 +71,11 @@ final class MusicPlayer: ObservableObject {
     private func setupAudioGraph() {
         audioEngine.attach(playerNode)
         audioEngine.attach(varispeed)
+        audioEngine.attach(lowSpeedVarispeed)
         audioEngine.attach(reverb)
         audioEngine.connect(playerNode, to: varispeed, format: nil)
-        audioEngine.connect(varispeed, to: reverb, format: nil)
+        audioEngine.connect(varispeed, to: lowSpeedVarispeed, format: nil)
+        audioEngine.connect(lowSpeedVarispeed, to: reverb, format: nil)
         audioEngine.connect(reverb, to: audioEngine.mainMixerNode, format: nil)
         reverb.loadFactoryPreset(.mediumHall)
         reverb.wetDryMix = 0
@@ -246,7 +249,13 @@ final class MusicPlayer: ObservableObject {
         currentTime = min(max(time, 0), duration)
     }
 
-    func setSpeed(_ speed: Float) { varispeed.rate = min(max(speed, 0.5), 2.0) }
+    func setSpeed(_ speed: Float) {
+        let rate = min(max(speed, 0.10), 2.0)
+        // Each unit bottoms out at 0.25×. Their rates multiply in series.
+        let primaryRate = max(rate, 0.25)
+        varispeed.rate = primaryRate
+        lowSpeedVarispeed.rate = rate / primaryRate
+    }
     func setReverb(amount: Float) { reverb.wetDryMix = min(max(amount, 0), 100) }
     func setVolume(_ newVolume: Float) {
         let clamped = min(max(newVolume, 0), 1.0)

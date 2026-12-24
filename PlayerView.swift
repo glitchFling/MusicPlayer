@@ -9,6 +9,7 @@ struct PlayerView: View {
     @ObservedObject var accents: ArtworkAccentStore
     @ObservedObject var favorites: FavoritesStore
     let refreshFavorites: () async -> Void
+    @ObservedObject private var presetStore = PresetStore.shared
     @ObservedObject private var superPresetStore = SuperPresetStore.shared
     @Binding var playbackMode: PlaybackMode
     @Binding var speed: Float
@@ -26,11 +27,13 @@ struct PlayerView: View {
     @State private var showingPresets = false
     @State private var presetName = ""
     @State private var showingSavePreset = false
+    @State private var savePresetAfterDismissal = false
     @State private var overwritePreset: PresetStore.Preset?
     @State private var presetError: String?
     @State private var favoriteError: String?
     @State private var showingSuperPresets = false
     @State private var showingSaveSuperPreset = false
+    @State private var saveSuperPresetAfterDismissal = false
     @State private var superPresetName = ""
     @State private var applyingSuperPreset: SuperPreset?
     @State private var showSuperPresetWarning = false
@@ -43,6 +46,13 @@ struct PlayerView: View {
 
     private var isPlaying: Bool { player.playbackState == .playing }
     private var accent: Color { theme.accent }
+    private var wallpaper: some View {
+        NowPlayingAtmosphere(
+            primary: theme.isArtworkDerived ? accents.palette.accent : accent,
+            secondary: accent
+        )
+    }
+
     private var controlGradient: LinearGradient {
         LinearGradient(
             colors: [accents.palette.average.opacity(0.44), accents.palette.average.opacity(0.25)],
@@ -53,10 +63,7 @@ struct PlayerView: View {
 
     var body: some View {
         ZStack {
-            NowPlayingAtmosphere(
-                primary: accent,
-                secondary: theme.accent
-            )
+            wallpaper
             VStack(spacing: 0) {
                 playerHeader
                 ScrollView {
@@ -84,7 +91,12 @@ struct PlayerView: View {
         }
         .onChange(of: speed) { player.setSpeed($0) }
         .onChange(of: reverbAmount) { player.setReverb(amount: $0) }
-        .sheet(isPresented: $showingPresets) { presetsSheet }
+        .sheet(isPresented: $showingPresets, onDismiss: {
+            guard savePresetAfterDismissal else { return }
+            savePresetAfterDismissal = false
+            presetName = ""
+            showingSavePreset = true
+        }) { presetsSheet }
         .alert("Save preset", isPresented: $showingSavePreset) {
             TextField("Preset name", text: $presetName)
             Button("SAVE") { savePreset() }
@@ -113,7 +125,12 @@ struct PlayerView: View {
         .alert("Super Preset error", isPresented: Binding(get: { superPresetError != nil }, set: { if !$0 { superPresetError = nil } })) {
             Button("OK") { superPresetError = nil }
         } message: { Text(superPresetError ?? "") }
-        .sheet(isPresented: $showingSuperPresets) { superPresetsSheet }
+        .sheet(isPresented: $showingSuperPresets, onDismiss: {
+            guard saveSuperPresetAfterDismissal else { return }
+            saveSuperPresetAfterDismissal = false
+            superPresetName = ""
+            showingSaveSuperPreset = true
+        }) { superPresetsSheet }
 #if MUSICPLAYER_ADDONS
         .sheet(isPresented: $showingLoudnessSheet) {
             if let song = player.currentSong {
@@ -292,7 +309,7 @@ struct PlayerView: View {
     private var soundControls: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack { Text("SPEED").font(.system(size: 11, weight: .bold, design: .monospaced)).tracking(2).foregroundColor(.deckBone.opacity(0.55)); Spacer(); Text("\(speed, specifier: "%.2fx")").font(.system(.body, design: .monospaced)).foregroundColor(accent) }
-            Slider(value: $speed, in: 0.5...2, step: 0.01).tint(accent)
+            Slider(value: $speed, in: 0.10...2, step: 0.01).tint(accent)
                 .accessibilityLabel("Playback speed")
                 .accessibilityValue(Text("\(speed, specifier: "%.2f") times"))
             HStack { Text("REVERB").font(.system(size: 11, weight: .bold, design: .monospaced)).tracking(2).foregroundColor(.deckBone.opacity(0.55)); Spacer(); Text("\(reverbAmount, specifier: "%.0f%%")").font(.system(.body, design: .monospaced)).foregroundColor(accent) }
@@ -304,10 +321,52 @@ struct PlayerView: View {
 
     private var presetsSheet: some View {
         NavigationStack {
-            ZStack { theme.background.ignoresSafeArea(); List { ForEach(PresetStore.shared.presets) { preset in Button { apply(preset) } label: { HStack { Text(preset.name); Spacer(); Text("\(preset.speed, specifier: "%.2fx")").foregroundColor(.deckBone.opacity(0.55)) } }.listRowBackground(theme.surface) } }.scrollContentBackground(.hidden).foregroundColor(.deckBone) }
-            .navigationTitle("Presets").toolbar { ToolbarItem(placement: .confirmationAction) { Button("DONE") { showingPresets = false } } }
-            .task { PresetStore.shared.reload() }
+            ZStack {
+                wallpaper
+                if presetStore.presets.isEmpty {
+                    presetEmptyState("No presets saved yet.", buttonTitle: "Save Preset") {
+                        savePresetAfterDismissal = true
+                        showingPresets = false
+                    }
+                } else {
+                    List(presetStore.presets) { preset in
+                        Button { apply(preset) } label: {
+                            HStack {
+                                Text(preset.name)
+                                Spacer()
+                                Text("\(preset.speed, specifier: "%.2fx")")
+                                    .foregroundStyle(Color.deckBone.opacity(0.55))
+                            }
+                        }
+                        .listRowBackground(theme.surface)
+                    }
+                    .scrollContentBackground(.hidden)
+                    .foregroundStyle(Color.deckBone)
+                }
+            }
+            .navigationTitle("Presets")
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("DONE") { showingPresets = false }
+                }
+            }
+            .task { presetStore.reload() }
         }
+        .tint(accent)
+    }
+
+    private func presetEmptyState(_ message: String, buttonTitle: String, save: @escaping () -> Void) -> some View {
+        VStack(spacing: 16) {
+            Text(message)
+                .font(.system(.headline, design: .serif))
+                .foregroundStyle(Color.deckBone)
+            Button(buttonTitle, action: save)
+                .buttonStyle(.borderedProminent)
+                .foregroundStyle(Color.deckCharcoal)
+        }
+        .multilineTextAlignment(.center)
+        .padding(24)
     }
 
     private func savePreset() {
@@ -370,12 +429,11 @@ struct PlayerView: View {
     private var superPresetsSheet: some View {
         NavigationStack {
             ZStack {
-                theme.background.ignoresSafeArea()
+                wallpaper
                 if superPresetStore.presets.isEmpty {
-                    VStack(spacing: 12) {
-                        Text("No super presets saved yet.")
-                            .font(.system(.headline, design: .serif))
-                            .foregroundColor(.deckBone.opacity(0.7))
+                    presetEmptyState("No super presets saved yet.", buttonTitle: "Save Super Preset") {
+                        saveSuperPresetAfterDismissal = true
+                        showingSuperPresets = false
                     }
                 } else {
                     List {
@@ -415,6 +473,7 @@ struct PlayerView: View {
                 }
             }
             .navigationTitle("Super Presets")
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("DONE") { showingSuperPresets = false }
@@ -427,6 +486,7 @@ struct PlayerView: View {
                 Text(superPresetErrorMessage)
             }
         }
+        .tint(accent)
     }
 }
 
